@@ -100,6 +100,34 @@ jobs:
           mkdir -p CoreELEC/.coreelec
           printf '%s\n' 'CCACHE_CACHE_SIZE="7G"' > CoreELEC/.coreelec/options
 
+      - name: Fetch the pinned ncurses archive over HTTPS
+        shell: bash
+        run: |
+          set -euo pipefail
+          recipe=CoreELEC/packages/devel/ncurses/package.mk
+          grep -Fxq 'PKG_VERSION="6.4"' "$recipe"
+          expected="$(sed -n 's/^PKG_SHA256="\([a-f0-9]\{64\}\)"$/\1/p' "$recipe")"
+          [[ "$expected" =~ ^[a-f0-9]{64}$ ]]
+
+          archive=CoreELEC/sources/ncurses/ncurses-6.4.tar.gz
+          mkdir -p "$(dirname "$archive")"
+          temp="$(mktemp "${archive}.XXXXXX")"
+          trap 'rm -f "$temp"' EXIT
+          for url in \
+            https://ftp.gnu.org/gnu/ncurses/ncurses-6.4.tar.gz \
+            https://invisible-island.net/archives/ncurses/ncurses-6.4.tar.gz; do
+            if curl --fail --silent --show-error --location --connect-timeout 15 \
+                --max-time 90 --retry 2 --output "$temp" "$url" &&
+                printf '%s  %s\n' "$expected" "$temp" | sha256sum --check; then
+              mv "$temp" "$archive"
+              printf '%s\n' "$url" > "$archive.url"
+              printf '%s\n' "$expected" > "$archive.sha256"
+              exit 0
+            fi
+          done
+          echo 'Could not download the pinned ncurses 6.4 archive' >&2
+          exit 1
+
       - name: Compute reusable cache keys
         id: keys
         shell: bash
