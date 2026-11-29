@@ -258,6 +258,35 @@ jobs:
             echo 'glibc init image package is ready'
           done
 
+      - name: Restore the GCC runtime for the init image from the cached toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          target=armv8a-libreelec-linux-gnueabihf
+          grep -Fxq 'PKG_VERSION="13.3.0"' CoreELEC/packages/lang/gcc/package.mk
+          for build in CoreELEC/build.*; do
+            stamps="$build/.stamps/gcc"
+            [[ -f "$stamps/build_host" ]] || continue
+            if [[ -f "$stamps/build_init" && -f "$build/install_init/gcc-13.3.0/usr/lib/libgcc_s.so.1" ]]; then
+              continue
+            fi
+            log="$RUNNER_TEMP/kodi-build.log"
+            (cd CoreELEC && ./scripts/unpack gcc) >"$log" 2>&1 || { tail -n 120 "$log"; exit 1; }
+            libdir="$build/build/gcc-13.3.0/.x86_64-linux-gnu/$target/libgcc"
+            if [[ ! -f "$libdir/libgcc_s.so.1" ]]; then
+              # GCC's host build installed this same stripped library in the target toolchain.
+              cached="$build/toolchain/$target/lib/libgcc_s.so.1"
+              readelf -h "$cached" | grep -F 'hard-float ABI'
+              readelf -d "$cached" | grep -F 'Library soname: [libgcc_s.so.1]'
+              install -D -m 0644 "$cached" "$libdir/libgcc_s.so.1"
+              ln -sfn libgcc_s.so.1 "$libdir/libgcc_s.so"
+            fi
+            rm -f "$stamps/build_init"
+            (cd CoreELEC && ./scripts/build gcc:init) >>"$log" 2>&1 || { tail -n 120 "$log"; exit 1; }
+            echo 'GCC init image package is ready'
+          done
+
       - name: Build Kodi and missing CoreELEC dependencies
         shell: bash
         timeout-minutes: 330
