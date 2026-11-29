@@ -228,6 +228,28 @@ jobs:
           set -euo pipefail
           (cd CoreELEC && ./scripts/clean kodi)
 
+      - name: Rebuild glibc when a partial cache lacks its linker files
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for build in CoreELEC/build.*; do
+            stamps="$build/.stamps/glibc"
+            # glibc:init copies files from the target build directory, outside the cache.
+            [[ -f "$stamps/build_target" && ! -f "$stamps/build_init" ]] || continue
+            linkers=("$build"/build/glibc-*/.armv8a-libreelec-linux-gnueabihf/elf/ld*.so*)
+            if (( ${#linkers[@]} == 0 )); then
+              echo 'Restored glibc target stamp without its build files; rebuilding glibc for the init image'
+              rm -f "$stamps/build_target"
+              log="$RUNNER_TEMP/kodi-build.log"
+              if ! (cd CoreELEC && ./scripts/build glibc:init) >"$log" 2>&1; then
+                tail -n 120 "$log"
+                exit 1
+              fi
+              echo 'glibc target and init image packages rebuilt'
+            fi
+          done
+
       - name: Build Kodi and missing CoreELEC dependencies
         shell: bash
         timeout-minutes: 330
