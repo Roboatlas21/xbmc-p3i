@@ -9,10 +9,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: video-eof-full-tests-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   kodi-tests:
     name: Full Kodi unit suite (Linux x86-64)
@@ -27,9 +23,12 @@ jobs:
           ref: 1082265fa99eb34943f317cc838f0fe538886138
           persist-credentials: false
       - name: Install Kodi Linux build dependencies
+        timeout-minutes: 12
         run: |
-          sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+          sudo sed -i -E 's|http://([^ ]*\.)?archive\.ubuntu\.com/ubuntu/?|https://archive.ubuntu.com/ubuntu/|g; s|http://security\.ubuntu\.com/ubuntu/?|https://security.ubuntu.com/ubuntu/|g' /etc/apt/sources.list.d/ubuntu.sources
+          apt_online=(-o Acquire::ForceIPv4=true -o Acquire::https::Timeout=20 -o Acquire::Retries=2)
+          sudo apt-get "${apt_online[@]}" -o APT::Update::Error-Mode=any update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get "${apt_online[@]}" install -y --no-install-recommends \
             autoconf automake autopoint bison gettext autotools-dev cmake curl \
             default-jre gawk gcc g++ gdc gperf libasound2-dev libass-dev \
             libavahi-client-dev libavahi-common-dev libbluetooth-dev libbluray-dev \
@@ -56,6 +55,7 @@ jobs:
             -DCORE_PLATFORM_NAME=x11 \
             -DAPP_RENDER_SYSTEM=gl \
             -DENABLE_INTERNAL_FFMPEG=ON \
+            -DFFMPEG_URL=https://ffmpeg.org/releases/ffmpeg-8.1.tar.xz \
             -DENABLE_INTERNAL_SWIG=ON \
             -DENABLE_TESTING=ON
       - name: Build kodi-test
