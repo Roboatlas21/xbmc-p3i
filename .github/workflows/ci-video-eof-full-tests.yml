@@ -47,21 +47,36 @@ jobs:
             python3-dev python3-pil python3-pip unzip uuid-dev zip zlib1g-dev \
             libcec-dev liblirc-dev libflatbuffers-dev libglew-dev libwayland-dev \
             libxkbcommon-dev waylandpp-dev wayland-protocols libgbm-dev \
-            libinput-dev libdisplay-info-dev rapidjson-dev xvfb xauth
+            libinput-dev libdisplay-info-dev libdav1d-dev rapidjson-dev xvfb xauth
+      - name: Build the pinned FFmpeg dependency externally
+        run: |
+          archive="$RUNNER_TEMP/ffmpeg-8.1.tar.xz"
+          curl --fail --location --retry 3 --max-time 120 \
+            https://ffmpeg.org/releases/ffmpeg-8.1.tar.xz -o "$archive"
+          printf '%s  %s\n' 9deb30b93c27873564ec094693e72ff552f63a09af3175f9118672b88299a4e9495502aa0fb2dfbcd45857ba255f24b829bdd3c3c17d0f1eee75423302a9af8c "$archive" | sha512sum --check
+          tar -xf "$archive" -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/ffmpeg-8.1"
+          patch -p1 < "$GITHUB_WORKSPACE/tools/depends/target/ffmpeg/001-ffmpeg-all-libpostproc-plugin.patch"
+          ./configure --prefix="$RUNNER_TEMP/ffmpeg" --enable-shared --disable-static \
+            --enable-pic --enable-gpl --enable-libdav1d --enable-gnutls --enable-vaapi --enable-vdpau \
+            --disable-doc --disable-devices --disable-programs --disable-sdl2 --disable-vulkan --disable-debug
+          make -j"$CMAKE_BUILD_PARALLEL_LEVEL" > "$RUNNER_TEMP/ffmpeg-build.log" 2>&1 || { tail -150 "$RUNNER_TEMP/ffmpeg-build.log"; exit 1; }
+          make install
       - name: Configure native Kodi with tests enabled
         run: |
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCORE_PLATFORM_NAME=x11 \
             -DAPP_RENDER_SYSTEM=gl \
-            -DENABLE_INTERNAL_FFMPEG=ON \
-            -DFFMPEG_URL=https://ffmpeg.org/releases/ffmpeg-8.1.tar.xz \
+            -DKODI_MIRROR=https://mirrors.kodi.tv \
+            -DFFMPEG_PATH="$RUNNER_TEMP/ffmpeg" \
+            -DENABLE_INTERNAL_PCRE=ON \
             -DENABLE_INTERNAL_SWIG=ON \
             -DENABLE_TESTING=ON
       - name: Build kodi-test
         run: cmake --build build --target kodi-test
       - name: Run every registered Kodi unit test
-        run: xvfb-run -a build/kodi-test --gtest_output=xml:gtestresults.xml
+        run: LD_LIBRARY_PATH="$RUNNER_TEMP/ffmpeg/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" xvfb-run -a build/kodi-test --gtest_output=xml:gtestresults.xml
       - name: Upload GoogleTest results
         if: always()
         uses: actions/upload-artifact@v4
