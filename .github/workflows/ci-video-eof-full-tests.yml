@@ -1,0 +1,96 @@
+name: Temporary P3i full test suite
+
+on:
+  push:
+    branches:
+      - ci/video-eof-full-tests-20261201
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: video-eof-full-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kodi-tests:
+    name: Full Kodi unit suite (Linux x86-64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
+      KODI_HOME: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 1082265fa99eb34943f317cc838f0fe538886138
+          persist-credentials: false
+      - name: Install Kodi Linux build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            autoconf automake autopoint bison gettext autotools-dev cmake curl \
+            default-jre gawk gcc g++ gdc gperf libasound2-dev libass-dev \
+            libavahi-client-dev libavahi-common-dev libbluetooth-dev libbluray-dev \
+            libbz2-dev libcdio-dev libcrossguid-dev libcurl4-openssl-dev libcwiid-dev \
+            libdbus-1-dev libdrm-dev libegl1-mesa-dev libenca-dev libexiv2-dev \
+            libflac-dev libfmt-dev libfontconfig-dev libfreetype6-dev libfribidi-dev \
+            libfstrcmp-dev libgcrypt-dev libgif-dev libgles2-mesa-dev libgl1-mesa-dev \
+            libglu1-mesa-dev libgnutls28-dev libgpg-error-dev libgtest-dev \
+            libiso9660-dev libjpeg-dev liblcms2-dev libltdl-dev liblzo2-dev \
+            libmicrohttpd-dev libmysqlclient-dev libnfs-dev libogg-dev libpcre2-dev \
+            libplist-dev libpng-dev libpulse-dev libshairplay-dev libsmbclient-dev \
+            libspdlog-dev libsqlite3-dev libssl-dev libtag1-dev libtiff-dev \
+            libtinyxml-dev libtinyxml2-dev libtool libudev-dev libunistring-dev \
+            libva-dev libvdpau-dev libvorbis-dev libxmu-dev libxrandr-dev libxslt1-dev \
+            libxt-dev lsb-release meson nasm ninja-build nlohmann-json3-dev \
+            python3-dev python3-pil python3-pip unzip uuid-dev zip zlib1g-dev \
+            libcec-dev liblirc-dev libflatbuffers-dev libglew-dev libwayland-dev \
+            libxkbcommon-dev waylandpp-dev wayland-protocols libgbm-dev \
+            libinput-dev libdisplay-info-dev rapidjson-dev xvfb xauth
+      - name: Configure native Kodi with tests enabled
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCORE_PLATFORM_NAME=x11 \
+            -DAPP_RENDER_SYSTEM=gl \
+            -DENABLE_INTERNAL_FFMPEG=ON \
+            -DENABLE_INTERNAL_SWIG=ON \
+            -DENABLE_TESTING=ON
+      - name: Build kodi-test
+        run: cmake --build build --target kodi-test
+      - name: Run every registered Kodi unit test
+        run: xvfb-run -a build/kodi-test --gtest_output=xml:gtestresults.xml
+      - name: Upload GoogleTest results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kodi-gtest-results
+          path: gtestresults.xml
+          if-no-files-found: ignore
+
+  playback-regression:
+    name: P3i lifecycle regression and negative controls
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 1082265fa99eb34943f317cc838f0fe538886138
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Run the lifecycle tests and their negative controls
+        run: python3 tools/test-player-lifecycle.py --negative-controls
+      - name: Verify the regression catches the original code
+        run: |
+          player=xbmc/cores/VideoPlayer/VideoPlayerVideo.cpp
+          git show 7d692339ada6dcc16641bb75bed1b2e84b94fd17:"$player" > "$player"
+          echo "Running the new test against the original video worker"
+          if python3 tools/test-player-lifecycle.py > original-worker.log 2>&1; then
+            cat original-worker.log
+            echo "::error::The original video worker unexpectedly passed"
+            exit 1
+          fi
+          cat original-worker.log
+          grep -F 'late startup EOF report blocked deferred audio resync' original-worker.log
