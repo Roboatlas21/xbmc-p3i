@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 1082265fa99eb34943f317cc838f0fe538886138
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Restore downloaded Ubuntu packages
         id: apt-cache
