@@ -113,8 +113,22 @@ jobs:
         with:
           path: ${{ runner.temp }}/ass
           key: ${{ steps.ass-cache.outputs.cache-primary-key }}
+      - name: Prepare pinned source and tool fixtures
+        run: |
+          mkdir -p "$RUNNER_TEMP/p3i-fixtures"
+          # Keep failures visible without preventing unrelated tests from running.
+          for fixture in kernel ffmpeg bluray schema fmt plexmod; do
+            if bash tools/ci/prepare-test-fixtures.sh "$fixture" > "$RUNNER_TEMP/p3i-fixtures/$fixture.log" 2>&1; then
+              echo "$fixture: ready"
+              echo "$fixture: ready" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::warning::Fixture $fixture failed; dependent tests will still report their failures"
+              tail -100 "$RUNNER_TEMP/p3i-fixtures/$fixture.log"
+              echo "$fixture: setup failed" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
       - name: Package host test libraries
-        run: tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/p3i-host-libs.tar.gz" ffmpeg ass
+        run: tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/p3i-host-libs.tar.gz" ffmpeg ass p3i-fixtures
       - uses: actions/upload-artifact@v4
         with:
           name: p3i-host-libs
@@ -147,7 +161,16 @@ jobs:
         run: |
           tar -xzf "$RUNNER_TEMP/p3i-host-libs.tar.gz" -C "$RUNNER_TEMP"
           echo "FFMPEG_INCLUDE=$RUNNER_TEMP/ffmpeg/include" >> "$GITHUB_ENV"
-          echo "FMT_INCLUDE=/usr/include" >> "$GITHUB_ENV"
+          fixtures="$RUNNER_TEMP/p3i-fixtures"
+          echo "FMT_INCLUDE=$fixtures/fmt/include" >> "$GITHUB_ENV"
+          echo "CE_FMT_INCLUDE=$fixtures/fmt/include" >> "$GITHUB_ENV"
+          echo "P3I_KERNEL_ROOT=$fixtures/kernel" >> "$GITHUB_ENV"
+          echo "P3I_FFMPEG_SOURCE=$fixtures/ffmpeg-source" >> "$GITHUB_ENV"
+          echo "P3I_BLURAY_INCLUDE=$fixtures/bluray/include" >> "$GITHUB_ENV"
+          echo "JSON_SCHEMA_BUILDER=$fixtures/bin/JsonSchemaBuilder" >> "$GITHUB_ENV"
+          if [ -d "$fixtures/script.plexmod/.git" ]; then
+            mv "$fixtures/script.plexmod" "$(dirname "$GITHUB_WORKSPACE")/script.plexmod"
+          fi
           echo "ASS_INCLUDE=$RUNNER_TEMP/ass/include" >> "$GITHUB_ENV"
           echo "ASS_LIBRARY=$RUNNER_TEMP/ass/lib/libass.so" >> "$GITHUB_ENV"
           echo "CPATH=$RUNNER_TEMP/ffmpeg/include:$RUNNER_TEMP/ass/include" >> "$GITHUB_ENV"

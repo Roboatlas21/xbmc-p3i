@@ -32,7 +32,7 @@ def registered_options(path):
     return flags
 
 
-def command(path):
+def command(path, output):
     options = registered_options(path)
     args = [sys.executable, str(path)]
     if "--negative-controls" in options:
@@ -41,15 +41,32 @@ def command(path):
         ("--ass-include", "ASS_INCLUDE"),
         ("--ass-library", "ASS_LIBRARY"),
         ("--ffmpeg-include", "FFMPEG_INCLUDE"),
+        ("--fmt-include", "CE_FMT_INCLUDE"),
+        ("--ffmpeg-source", "P3I_FFMPEG_SOURCE"),
+        ("--kernel-root", "P3I_KERNEL_ROOT"),
+        ("--libbluray-include", "P3I_BLURAY_INCLUDE"),
+        ("--schema-builder", "JSON_SCHEMA_BUILDER"),
     ):
         if option in options and os.environ.get(variable):
             args.extend([option, os.environ[variable]])
+    if "--kernel-source" in options and os.environ.get("P3I_KERNEL_ROOT"):
+        kernel = Path(os.environ["P3I_KERNEL_ROOT"])
+        if path.name == "test-active-area-l5-override.py":
+            kernel /= "drivers/amlogic/media/enhancement/amdolby_vision/amdolby_vision.c"
+        args.extend(["--kernel-source", str(kernel)])
+    if "--dependency-include" in options and os.environ.get("CE_FMT_INCLUDE"):
+        args.extend(["--dependency-include", os.environ["CE_FMT_INCLUDE"],
+                     "--dependency-include", "/usr/include"])
+    # Keep the generated fixtures outside the repository and isolated per test.
+    if path.name in {"test-active-area-l5-override.py", "test-aml-texture-upload-priority.py",
+                     "test-texture-upload-cancellation.py"}:
+        args.extend(["--output", str(output / (path.stem + "-details"))])
     return args
 
 
 def run_test(path, output):
     log = output / (path.stem + ".log")
-    args = command(path)
+    args = command(path, output)
     started = time.monotonic()
     with log.open("w", encoding="utf-8") as stream:
         stream.write("Command: " + repr(args) + "\n")

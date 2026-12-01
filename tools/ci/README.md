@@ -13,3 +13,5 @@ P3I_CORELEC_DIR=/path/to/prepared/CoreELEC bash tools/ci/build-coreelec-kodi.sh
 The optional GitHub job uses a dedicated self-hosted Linux runner labeled `p3i-coreelec`. Set repository variables `P3I_CORELEC_BUILD_ENABLED=true` and `P3I_CORELEC_DIR` (absolute path on that runner) only once that workspace is ready. No hosted runner is queued for this large cross-build by default. The script refuses mismatched or dirty source checkouts and does not reset them. The device build is independent of the host results and must pass separately; real playback still requires a device smoke test.
 
 No desktop Kodi build or Amlogic application stubs are part of this configuration.
+
+Additional host fixtures are pinned to Pannal's CoreELEC package recipes and kernel revision: CE FFmpeg 8.1.3 source (AVI extraction), patched libbluray 1.5.0 headers, fmt 10.2.1 headers, the real native JsonSchemaBuilder, kernel source excerpts, and the exact PlexMod Git revisions expected by its harness. The host dependencies job records fixture preparation failures, while all shards still execute. No original media is fabricated.
