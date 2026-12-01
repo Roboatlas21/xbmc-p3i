@@ -4463,6 +4463,9 @@ void CVideoPlayer::HandleMessages()
           }
 #endif
 
+          if (st.IsCurrent(m_CurrentAudio))
+            continue;
+
           CloseStream(m_CurrentAudio, false);
           OpenStream(m_CurrentAudio, st.demuxerId, st.id, st.source);
           AdaptForcedSubtitles();
@@ -4554,13 +4557,19 @@ void CVideoPlayer::HandleMessages()
           }
 #endif
 
-          // PM4K reselects the current embedded track to restart subtitle rendering.
           identity = st.GetSubtitleIdentity();
-          if (!ReopenSubtitleStream(st.demuxerId, st.id, st.source))
+          if ((!st.IsCurrent(m_CurrentSubtitle) || m_CurrentSubtitle.demuxDisabled) &&
+              !ReopenSubtitleStream(st.demuxerId, st.id, st.source))
             continue;
         }
       }
-      else if (index != -1)
+      else if (index == -1)
+      {
+        // PM4K clears the selection before reselecting a track to restart rendering.
+        CloseStream(m_CurrentSubtitle, false);
+        UpdateContentState();
+      }
+      else
         continue;
       m_processInfo->GetVideoSettingsLocked().SetSubtitleStream(index, std::move(identity));
       NotifySubtitleUpdate(SubtitleChange::FLAG_STREAMINFO_CHANGE);

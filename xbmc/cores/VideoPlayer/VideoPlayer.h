@@ -189,6 +189,11 @@ struct SelectionStream
 {
   SubtitleIdentity GetSubtitleIdentity() const;
 
+  bool IsCurrent(const CCurrentStream& current) const
+  {
+    return demuxerId == current.demuxerId && id == current.id && source == current.source;
+  }
+
   bool isFileSidecar{false};
   StreamType type = STREAM_NONE;
   int type_index = 0;

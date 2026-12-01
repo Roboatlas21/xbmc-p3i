@@ -50,6 +50,8 @@ def main():
     predicates = "\n".join(declaration(player, "class " + name) + ";"
                            for name in ("PredicateSubtitleFilter", "PredicateSubtitlePriority"))
     sort = declaration(player_h, "template<typename Compare>")
+    is_current = declaration(player_h, "bool IsCurrent(const CCurrentStream& current) const")
+    is_current = is_current.replace("bool IsCurrent(", "bool SelectionStream::IsCurrent(")
     identity = declaration(read("xbmc/cores/VideoSettings.h"), "struct SubtitleIdentity")
     identify = declaration(player, "SelectionStream::GetSubtitleIdentity(", include_return_type=True)
     setter = declaration(read("xbmc/cores/VideoSettings.cpp"),
@@ -84,6 +86,7 @@ def main():
 #include <vector>
 ''' + flags + sources + types + source_mask + '\n' + identity + r''';
 
+struct CCurrentStream;
 struct SelectionStream {
   int type_index = 0, id = 0, demuxerId = 0, source = STREAM_SOURCE_DEMUX;
   StreamFlags flags = FLAG_NONE;
@@ -91,6 +94,7 @@ struct SelectionStream {
   StreamType type = STREAM_SUBTITLE;
   bool isFileSidecar = false;
   SubtitleIdentity GetSubtitleIdentity() const;
+  bool IsCurrent(const CCurrentStream& current) const;
 };
 struct CSettings {
   static constexpr int SETTING_LOCALE_SUBTITLELANGUAGE = 0;
@@ -187,6 +191,7 @@ struct CDVDInputStreamNavigator : InputStream {
   bool SetActiveAudioStream(int) { return false; }
 };
 struct CCurrentStream : SelectionStream { bool demuxDisabled = false; int syncState = 0; };
+''' + is_current + r'''
 struct Demux {
   std::string GetFileName() const { return {}; }
   bool supportsDisable = true, delivering = false;
@@ -443,6 +448,8 @@ void checkRuntimeVisibility() {
   pm4k.OpenStream(pm4k.m_CurrentSubtitle, track.demuxerId, track.id, track.source);
   pm4k.UpdateContent();
   pm4k.Select(-1);
+  expect(pm4k.GetSubtitle() == -1 && pm4k.m_CurrentSubtitle.id == -1 &&
+         pm4k.m_messenger.seeks == 0, "PM4K clears the active track before reselecting it");
   pm4k.Select(0);
   expect(pm4k.visible && pm4k.opens == 2 && pm4k.m_messenger.seeks == 1,
          "PM4K explicit embedded reselect reopens and resyncs");
@@ -461,6 +468,32 @@ void checkRuntimeVisibility() {
   removed.Show(true);
   expect(removed.publishedSubtitle == -1 && removed.m_messenger.seeks == 0,
          "failed reopen clears the published track without seeking");
+}
+
+void checkRepeatedTrackSelection() {
+  Player p;
+  auto audio = sub(0, "eng", FLAG_NONE, STREAM_SOURCE_DEMUX + 1);
+  audio.demuxerId = 31;
+  auto subtitle = sub(0, "eng", FLAG_NONE, STREAM_SOURCE_DEMUX + 1);
+  subtitle.id = 7;
+  subtitle.demuxerId = 31;
+  p.m_SelectionStreams.audioTracks = {audio};
+  p.m_SelectionStreams.streams = {subtitle};
+  p.UpdateContent();
+  p.OpenStream(p.m_CurrentAudio, audio.demuxerId, audio.id, audio.source);
+  p.OpenStream(p.m_CurrentSubtitle, subtitle.demuxerId, subtitle.id, subtitle.source);
+  p.Show(true);
+
+  p.m_messenger.Put(std::make_shared<CDVDMsgPlayerSetAudioStream>(
+      CDVDMsgPlayerSetAudioStream{{CDVDMsg::PLAYER_SET_AUDIOSTREAM}, 0}));
+  p.Select(0);
+  expect(p.opens == 2 && !p.m_audioRecoveryPending && p.m_messenger.seeks == 0 && p.visible,
+         "Jellyfin selecting the current audio and subtitle tracks leaves playback running");
+
+  p.Show(false);
+  p.Select(0);
+  expect(p.opens == 3 && p.visible && p.m_pDemuxer->delivering && p.m_messenger.seeks == 1,
+         "reselecting a demuxer-disabled subtitle track still reopens it");
 }
 
 void checkParadiseAutoplay() {
@@ -815,6 +848,7 @@ int main() {
         {def, regular}, 0, false, false, -1, "", {1});
   checkOrdering();
   checkRuntimeVisibility();
+  checkRepeatedTrackSelection();
   checkParadiseAutoplay();
   checkNativeDownloadReplay();
   checkSubtitleIdentity();
