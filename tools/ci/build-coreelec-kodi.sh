@@ -3,7 +3,7 @@
 # Deliberately requires a dedicated, prepared Pannal/CoreELEC build workspace.
 set -euo pipefail
 ce="${P3I_CORELEC_DIR:?Set P3I_CORELEC_DIR to the prepared CoreELEC build tree}"
-source_ref=1082265fa99eb34943f317cc838f0fe538886138
+source_ref=626cc41acb23b3f9cdd7f5846440bb42967a600f
 ce_ref=9ac15ec204103d5db13a33bbf6ad91706c284e64
 kodi="$ce/sources/kodi/xbmc-local"
 test -x "$ce/scripts/build"

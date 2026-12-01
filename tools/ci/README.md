@@ -4,7 +4,7 @@ The temporary workflow runs every `tools/test-*.py` harness from the checked-out
 
 Host FFmpeg 8.1 (including the Kodi libpostproc patch) and CoreELEC's pinned libass revision are built once and shared with the shards. The host harnesses test production code with the boundaries documented in each script; they do not establish on-device behavior. The real-film subtitle regression requires the original MKV/SRT, so it is reported separately as an external fixture requirement.
 
-For the actual AM6B+ compilation, prepare a dedicated build workspace following [Pannal's build instructions](https://github.com/pannal/CoreELEC/blob/9ac15ec204103d5db13a33bbf6ad91706c284e64/README.md). Check out CoreELEC at `9ac15ec204103d5db13a33bbf6ad91706c284e64` and the local Kodi checkout at `1082265fa99eb34943f317cc838f0fe538886138`; provision the other local source checkouts and build dependencies described there. Then run:
+For the actual AM6B+ compilation, prepare a dedicated build workspace following [Pannal's build instructions](https://github.com/pannal/CoreELEC/blob/9ac15ec204103d5db13a33bbf6ad91706c284e64/README.md). Check out CoreELEC at `9ac15ec204103d5db13a33bbf6ad91706c284e64` and the local Kodi checkout at `626cc41acb23b3f9cdd7f5846440bb42967a600f`; provision the other local source checkouts and build dependencies described there. Then run:
 
 ```sh
 P3I_CORELEC_DIR=/path/to/prepared/CoreELEC bash tools/ci/build-coreelec-kodi.sh
