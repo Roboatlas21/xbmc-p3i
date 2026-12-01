@@ -22,15 +22,44 @@ jobs:
         with:
           ref: 1082265fa99eb34943f317cc838f0fe538886138
           persist-credentials: false
+      - name: Restore downloaded Ubuntu packages
+        id: apt-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/apt-archives/*.deb
+          key: ubuntu-24.04-${{ runner.arch }}-kodi-apt-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ubuntu-24.04-${{ runner.arch }}-kodi-apt-v1-
       - name: Install Kodi Linux build dependencies
-        timeout-minutes: 12
+        id: apt-install
+        timeout-minutes: 18
         run: |
-          sudo sed -i -E 's|http://([^ ]*\.)?archive\.ubuntu\.com/ubuntu/?|https://archive.ubuntu.com/ubuntu/|g; s|http://security\.ubuntu\.com/ubuntu/?|https://security.ubuntu.com/ubuntu/|g' /etc/apt/sources.list.d/ubuntu.sources
-          apt_online=(-o Acquire::ForceIPv4=true -o Acquire::https::Timeout=20 -o Acquire::Retries=2)
+          mkdir -p "$RUNNER_TEMP/apt-sources" "$RUNNER_TEMP/apt-archives/partial"
+          sudo chown _apt:root "$RUNNER_TEMP/apt-archives/partial"
+          cat > "$RUNNER_TEMP/apt-sources/ubuntu.sources" <<'SOURCES'
+          Types: deb
+          URIs: https://archive.ubuntu.com/ubuntu/
+          Suites: noble noble-updates
+          Components: main restricted universe multiverse
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+          Types: deb
+          URIs: https://security.ubuntu.com/ubuntu/
+          Suites: noble-security
+          Components: main restricted universe multiverse
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          SOURCES
+          apt_online=(
+            -o Dir::Etc::sourcelist=/dev/null
+            -o "Dir::Etc::sourceparts=$RUNNER_TEMP/apt-sources"
+            -o "Dir::Cache::archives=$RUNNER_TEMP/apt-archives"
+            -o Acquire::ForceIPv4=true
+            -o Acquire::https::Timeout=30
+            -o Acquire::Retries=2
+          )
           sudo apt-get "${apt_online[@]}" -o APT::Update::Error-Mode=any update
           sudo DEBIAN_FRONTEND=noninteractive apt-get "${apt_online[@]}" install -y --no-install-recommends \
-            autoconf automake autopoint bison gettext autotools-dev cmake curl \
-            default-jre gawk gcc g++ gdc gperf libasound2-dev libass-dev \
+            autoconf automake autopoint bison ccache gettext autotools-dev curl \
+            gawk gcc g++ gdc gperf libasound2-dev libass-dev \
             libavahi-client-dev libavahi-common-dev libbluetooth-dev libbluray-dev \
             libbz2-dev libcdio-dev libcrossguid-dev libcurl4-openssl-dev libcwiid-dev \
             libdbus-1-dev libdrm-dev libegl1-mesa-dev libenca-dev libexiv2-dev \
@@ -48,7 +77,39 @@ jobs:
             libcec-dev liblirc-dev libflatbuffers-dev libglew-dev libwayland-dev \
             libxkbcommon-dev waylandpp-dev wayland-protocols libgbm-dev \
             libinput-dev libdisplay-info-dev libdav1d-dev rapidjson-dev xvfb xauth
+      - name: Compute the Ubuntu package cache key
+        id: apt-fingerprint
+        if: ${{ !cancelled() && steps.apt-install.outcome != 'skipped' }}
+        run: |
+          archives="$RUNNER_TEMP/apt-archives"
+          if compgen -G "$archives/*.deb" > /dev/null; then
+            digest=$(find "$archives" -maxdepth 1 -name '*.deb' -printf '%f\n' | LC_ALL=C sort | sha256sum | cut -d' ' -f1)
+            echo 'key=ubuntu-24.04-${{ runner.arch }}-kodi-apt-v1-'"$digest" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save downloaded Ubuntu packages
+        if: ${{ !cancelled() && steps.apt-fingerprint.outputs.key != '' && steps.apt-fingerprint.outputs.key != steps.apt-cache.outputs.cache-matched-key }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/apt-archives/*.deb
+          key: ${{ steps.apt-fingerprint.outputs.key }}
+      - name: Identify the native build toolchain
+        id: toolchain
+        run: |
+          digest=$(
+            {
+              gcc -dumpfullversion -dumpversion
+              dpkg-query -W libc6-dev libdav1d-dev libgnutls28-dev libva-dev libvdpau-dev
+            } | sha256sum | cut -d' ' -f1
+          )
+          echo "id=$digest" >> "$GITHUB_OUTPUT"
+      - name: Restore the native FFmpeg build
+        id: ffmpeg-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/ffmpeg
+          key: ubuntu-24.04-${{ runner.arch }}-kodi-ffmpeg-v1-${{ steps.toolchain.outputs.id }}-${{ hashFiles('tools/depends/target/ffmpeg/FFMPEG-VERSION', 'tools/depends/target/ffmpeg/001-ffmpeg-all-libpostproc-plugin.patch') }}
       - name: Build the pinned FFmpeg dependency externally
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
         run: |
           archive="$RUNNER_TEMP/ffmpeg-8.1.tar.xz"
           curl --fail --location --retry 3 --max-time 120 \
@@ -62,10 +123,31 @@ jobs:
             --disable-doc --disable-devices --disable-programs --disable-sdl2 --disable-vulkan --disable-debug
           make -j"$CMAKE_BUILD_PARALLEL_LEVEL" > "$RUNNER_TEMP/ffmpeg-build.log" 2>&1 || { tail -150 "$RUNNER_TEMP/ffmpeg-build.log"; exit 1; }
           make install
+      - name: Save the native FFmpeg build
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/ffmpeg
+          key: ${{ steps.ffmpeg-cache.outputs.cache-primary-key }}
+      - name: Restore Kodi compiler cache
+        id: kodi-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/kodi-ccache
+          key: ubuntu-24.04-${{ runner.arch }}-kodi-ccache-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ubuntu-24.04-${{ runner.arch }}-kodi-ccache-v1-
+      - name: Enable Kodi compiler cache
+        run: |
+          echo "CCACHE_DIR=$RUNNER_TEMP/kodi-ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          CCACHE_DIR="$RUNNER_TEMP/kodi-ccache" ccache --max-size 600M
+          CCACHE_DIR="$RUNNER_TEMP/kodi-ccache" ccache --zero-stats
       - name: Configure native Kodi with tests enabled
         run: |
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCORE_PLATFORM_NAME=x11 \
             -DAPP_RENDER_SYSTEM=gl \
             -DKODI_MIRROR=https://mirrors.kodi.tv \
@@ -74,7 +156,14 @@ jobs:
             -DENABLE_INTERNAL_SWIG=ON \
             -DENABLE_TESTING=ON
       - name: Build kodi-test
+        id: kodi-build
         run: cmake --build build --target kodi-test
+      - name: Save Kodi compiler cache
+        if: ${{ !cancelled() && (steps.kodi-build.outcome == 'success' || steps.kodi-build.outcome == 'failure') }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/kodi-ccache
+          key: ${{ steps.kodi-cache.outputs.cache-primary-key }}
       - name: Run every registered Kodi unit test
         run: LD_LIBRARY_PATH="$RUNNER_TEMP/ffmpeg/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" xvfb-run -a build/kodi-test --gtest_output=xml:gtestresults.xml
       - name: Upload GoogleTest results
