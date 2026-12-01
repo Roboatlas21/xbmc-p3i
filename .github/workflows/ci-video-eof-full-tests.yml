@@ -154,10 +154,12 @@ jobs:
             -DFFMPEG_PATH="$RUNNER_TEMP/ffmpeg" \
             -DENABLE_INTERNAL_PCRE=ON \
             -DENABLE_INTERNAL_SWIG=ON \
+            -DENABLE_BLURAY=OFF \
+            -DP3I_NATIVE_TEST_NO_AMLOGIC=ON \
             -DENABLE_TESTING=ON
       - name: Build kodi-test
         id: kodi-build
-        run: cmake --build build --target kodi-test
+        run: cmake --build build --target kodi-test -- -k 0
       - name: Save Kodi compiler cache
         if: ${{ !cancelled() && (steps.kodi-build.outcome == 'success' || steps.kodi-build.outcome == 'failure') }}
         uses: actions/cache/save@v5
