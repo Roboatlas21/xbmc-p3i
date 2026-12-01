@@ -1,4 +1,4 @@
-name: Temporary P3i full test suite
+name: P3i regression tests (CoreELEC)
 
 on:
   push:
@@ -9,89 +9,46 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: p3i-regression-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  kodi-tests:
-    name: Full Kodi unit suite (Linux x86-64)
+  lifecycle-regression:
+    name: EOF lifecycle and original-code negative control
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env:
-      CMAKE_BUILD_PARALLEL_LEVEL: 4
-      KODI_HOME: ${{ github.workspace }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
-      - name: Restore downloaded Ubuntu packages
-        id: apt-cache
-        uses: actions/cache/restore@v5
-        with:
-          path: ${{ runner.temp }}/apt-archives/*.deb
-          key: ubuntu-24.04-${{ runner.arch }}-kodi-apt-v1-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: ubuntu-24.04-${{ runner.arch }}-kodi-apt-v1-
-      - name: Install Kodi Linux build dependencies
-        id: apt-install
-        timeout-minutes: 18
+      - name: Run P3i lifecycle and negative controls
+        run: python3 tools/test-player-lifecycle.py --negative-controls
+      - name: Verify the regression catches the original video worker
         run: |
-          mkdir -p "$RUNNER_TEMP/apt-sources" "$RUNNER_TEMP/apt-archives/partial"
-          sudo chown _apt:root "$RUNNER_TEMP/apt-archives/partial"
-          cat > "$RUNNER_TEMP/apt-sources/ubuntu.sources" <<'SOURCES'
-          Types: deb
-          URIs: https://archive.ubuntu.com/ubuntu/
-          Suites: noble noble-updates
-          Components: main restricted universe multiverse
-          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
-
-          Types: deb
-          URIs: https://security.ubuntu.com/ubuntu/
-          Suites: noble-security
-          Components: main restricted universe multiverse
-          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
-          SOURCES
-          apt_online=(
-            -o Dir::Etc::sourcelist=/dev/null
-            -o "Dir::Etc::sourceparts=$RUNNER_TEMP/apt-sources"
-            -o "Dir::Cache::archives=$RUNNER_TEMP/apt-archives"
-            -o Acquire::ForceIPv4=true
-            -o Acquire::https::Timeout=30
-            -o Acquire::Retries=2
-          )
-          sudo apt-get "${apt_online[@]}" -o APT::Update::Error-Mode=any update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get "${apt_online[@]}" install -y --no-install-recommends \
-            autoconf automake autopoint bison ccache gettext autotools-dev curl \
-            gawk gcc g++ gdc gperf libasound2-dev libass-dev \
-            libavahi-client-dev libavahi-common-dev libbluetooth-dev libbluray-dev \
-            libbz2-dev libcdio-dev libcrossguid-dev libcurl4-openssl-dev libcwiid-dev \
-            libdbus-1-dev libdrm-dev libegl1-mesa-dev libenca-dev libexiv2-dev \
-            libflac-dev libfmt-dev libfontconfig-dev libfreetype6-dev libfribidi-dev \
-            libfstrcmp-dev libgcrypt-dev libgif-dev libgles2-mesa-dev libgl1-mesa-dev \
-            libglu1-mesa-dev libgnutls28-dev libgpg-error-dev libgtest-dev \
-            libiso9660-dev libjpeg-dev liblcms2-dev libltdl-dev liblzo2-dev \
-            libmicrohttpd-dev libmysqlclient-dev libnfs-dev libogg-dev libpcre2-dev \
-            libplist-dev libpng-dev libpulse-dev libshairplay-dev libsmbclient-dev \
-            libspdlog-dev libsqlite3-dev libssl-dev libtag1-dev libtiff-dev \
-            libtinyxml-dev libtinyxml2-dev libtool libudev-dev libunistring-dev \
-            libva-dev libvdpau-dev libvorbis-dev libxmu-dev libxrandr-dev libxslt1-dev \
-            libxt-dev lsb-release meson nasm ninja-build nlohmann-json3-dev \
-            python3-dev python3-pil python3-pip unzip uuid-dev zip zlib1g-dev \
-            libcec-dev liblirc-dev libflatbuffers-dev libglew-dev libwayland-dev \
-            libxkbcommon-dev waylandpp-dev wayland-protocols libgbm-dev \
-            libinput-dev libdisplay-info-dev libdav1d-dev rapidjson-dev xvfb xauth
-      - name: Compute the Ubuntu package cache key
-        id: apt-fingerprint
-        if: ${{ !cancelled() && steps.apt-install.outcome != 'skipped' }}
-        run: |
-          archives="$RUNNER_TEMP/apt-archives"
-          if compgen -G "$archives/*.deb" > /dev/null; then
-            digest=$(find "$archives" -maxdepth 1 -name '*.deb' -printf '%f\n' | LC_ALL=C sort | sha256sum | cut -d' ' -f1)
-            echo 'key=ubuntu-24.04-${{ runner.arch }}-kodi-apt-v1-'"$digest" >> "$GITHUB_OUTPUT"
+          player=xbmc/cores/VideoPlayer/VideoPlayerVideo.cpp
+          git show 7d692339ada6dcc16641bb75bed1b2e84b94fd17:"$player" > "$player"
+          if python3 tools/test-player-lifecycle.py > original-worker.log 2>&1; then
+            cat original-worker.log
+            echo "::error::The original video worker unexpectedly passed"
+            exit 1
           fi
-      - name: Save downloaded Ubuntu packages
-        if: ${{ !cancelled() && steps.apt-fingerprint.outputs.key != '' && steps.apt-fingerprint.outputs.key != steps.apt-cache.outputs.cache-matched-key }}
-        uses: actions/cache/save@v5
+          cat original-worker.log
+          grep -F 'late startup EOF report blocked deferred audio resync' original-worker.log
+
+  host-dependencies:
+    name: Build pinned host FFmpeg and libass
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
+    steps:
+      - uses: actions/checkout@v4
         with:
-          path: ${{ runner.temp }}/apt-archives/*.deb
-          key: ${{ steps.apt-fingerprint.outputs.key }}
+          persist-credentials: false
+      - name: Install host dependency build tools
+        run: bash tools/ci/install-host-packages.sh
       - name: Identify the native build toolchain
         id: toolchain
         run: |
@@ -129,74 +86,100 @@ jobs:
         with:
           path: ${{ runner.temp }}/ffmpeg
           key: ${{ steps.ffmpeg-cache.outputs.cache-primary-key }}
-      - name: Restore Kodi compiler cache
-        id: kodi-cache
+      - name: Restore the pinned libass build
+        id: ass-cache
         uses: actions/cache/restore@v5
         with:
-          path: ${{ runner.temp }}/kodi-ccache
-          key: ubuntu-24.04-${{ runner.arch }}-kodi-ccache-v1-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: ubuntu-24.04-${{ runner.arch }}-kodi-ccache-v1-
-      - name: Enable Kodi compiler cache
+          path: ${{ runner.temp }}/ass
+          key: ubuntu-24.04-${{ runner.arch }}-p3i-ass-v1-${{ steps.toolchain.outputs.id }}-${{ hashFiles('tools/depends/target/libass/LIBASS-VERSION') }}
+      - name: Build the same libass revision as CoreELEC
+        if: steps.ass-cache.outputs.cache-hit != 'true'
         run: |
-          echo "CCACHE_DIR=$RUNNER_TEMP/kodi-ccache" >> "$GITHUB_ENV"
-          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
-          CCACHE_DIR="$RUNNER_TEMP/kodi-ccache" ccache --max-size 600M
-          CCACHE_DIR="$RUNNER_TEMP/kodi-ccache" ccache --zero-stats
-      - name: Configure native Kodi with tests enabled
-        run: |
-          cmake -S . -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DCORE_PLATFORM_NAME=x11 \
-            -DAPP_RENDER_SYSTEM=gl \
-            -DKODI_MIRROR=https://mirrors.kodi.tv \
-            -DFFMPEG_PATH="$RUNNER_TEMP/ffmpeg" \
-            -DENABLE_INTERNAL_PCRE=ON \
-            -DENABLE_INTERNAL_SWIG=ON \
-            -DENABLE_BLURAY=OFF \
-            -DP3I_NATIVE_TEST_NO_AMLOGIC=ON \
-            -DENABLE_TESTING=ON
-      - name: Build kodi-test
-        id: kodi-build
-        run: cmake --build build --target kodi-test -- -k 0
-      - name: Save Kodi compiler cache
-        if: ${{ !cancelled() && (steps.kodi-build.outcome == 'success' || steps.kodi-build.outcome == 'failure') }}
+          version=fadc390583f24eb5cf98f16925fd3adee50bca88
+          archive="$RUNNER_TEMP/libass.tar.gz"
+          curl --fail --location --retry 3 --max-time 120 \
+            "https://github.com/libass/libass/archive/$version.tar.gz" -o "$archive"
+          printf '%s  %s\n' fd8226ee4b1e1df98585fd007800611abb560a3fa4d983d2ecfbea7299c58cb2 "$archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/libass-$version"
+          autoreconf -fi
+          ./configure --prefix="$RUNNER_TEMP/ass" --enable-shared --disable-static \
+            --disable-test --enable-fontconfig --disable-libunibreak --disable-silent-rules
+          make -j"$CMAKE_BUILD_PARALLEL_LEVEL"
+          make install
+      - name: Save the pinned libass build
+        if: steps.ass-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
-          path: ${{ runner.temp }}/kodi-ccache
-          key: ${{ steps.kodi-cache.outputs.cache-primary-key }}
-      - name: Run every registered Kodi unit test
-        run: LD_LIBRARY_PATH="$RUNNER_TEMP/ffmpeg/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" xvfb-run -a build/kodi-test --gtest_output=xml:gtestresults.xml
-      - name: Upload GoogleTest results
-        if: always()
-        uses: actions/upload-artifact@v4
+          path: ${{ runner.temp }}/ass
+          key: ${{ steps.ass-cache.outputs.cache-primary-key }}
+      - name: Package host test libraries
+        run: tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/p3i-host-libs.tar.gz" ffmpeg ass
+      - uses: actions/upload-artifact@v4
         with:
-          name: kodi-gtest-results
-          path: gtestresults.xml
-          if-no-files-found: ignore
+          name: p3i-host-libs
+          path: ${{ runner.temp }}/p3i-host-libs.tar.gz
+          retention-days: 2
+          if-no-files-found: error
 
-  playback-regression:
-    name: P3i lifecycle regression and negative controls
+  regressions:
+    name: P3i regression shard ${{ matrix.shard }}
+    needs: host-dependencies
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 1082265fa99eb34943f317cc838f0fe538886138
           fetch-depth: 0
           persist-credentials: false
-      - name: Run the lifecycle tests and their negative controls
-        run: python3 tools/test-player-lifecycle.py --negative-controls
-      - name: Verify the regression catches the original code
+      - name: Install host test tools and system libraries
+        run: bash tools/ci/install-host-packages.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: p3i-host-libs
+          path: ${{ runner.temp }}
+      - name: Configure matching host headers and libraries
         run: |
-          player=xbmc/cores/VideoPlayer/VideoPlayerVideo.cpp
-          git show 7d692339ada6dcc16641bb75bed1b2e84b94fd17:"$player" > "$player"
-          echo "Running the new test against the original video worker"
-          if python3 tools/test-player-lifecycle.py > original-worker.log 2>&1; then
-            cat original-worker.log
-            echo "::error::The original video worker unexpectedly passed"
-            exit 1
-          fi
-          cat original-worker.log
-          grep -F 'late startup EOF report blocked deferred audio resync' original-worker.log
+          tar -xzf "$RUNNER_TEMP/p3i-host-libs.tar.gz" -C "$RUNNER_TEMP"
+          echo "FFMPEG_INCLUDE=$RUNNER_TEMP/ffmpeg/include" >> "$GITHUB_ENV"
+          echo "FMT_INCLUDE=/usr/include" >> "$GITHUB_ENV"
+          echo "ASS_INCLUDE=$RUNNER_TEMP/ass/include" >> "$GITHUB_ENV"
+          echo "ASS_LIBRARY=$RUNNER_TEMP/ass/lib/libass.so" >> "$GITHUB_ENV"
+          echo "CPATH=$RUNNER_TEMP/ffmpeg/include:$RUNNER_TEMP/ass/include" >> "$GITHUB_ENV"
+          echo "LIBRARY_PATH=$RUNNER_TEMP/ffmpeg/lib:$RUNNER_TEMP/ass/lib" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/ffmpeg/lib:$RUNNER_TEMP/ass/lib" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=$RUNNER_TEMP/ffmpeg/lib/pkgconfig:$RUNNER_TEMP/ass/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "AVUTIL_LIBRARY=$(basename "$(readlink -f "$RUNNER_TEMP/ffmpeg/lib/libavutil.so")" | cut -d. -f1-3)" >> "$GITHUB_ENV"
+          printf '%s\n' "$RUNNER_TEMP/ffmpeg/lib" "$RUNNER_TEMP/ass/lib" | sudo tee /etc/ld.so.conf.d/00-p3i-ci.conf
+          sudo ldconfig
+          # Some existing harnesses build PIE sanitizer executables. Avoid ASan
+          # shadow mapping collisions on the ephemeral Ubuntu runner.
+          sudo sysctl -w vm.mmap_rnd_bits=28
+      - name: Run regression scripts and their supported negative controls
+        run: python3 tools/ci/run-regressions.py --shard ${{ matrix.shard }} --shards 8 --output "$RUNNER_TEMP/p3i-results"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p3i-regression-${{ matrix.shard }}
+          path: ${{ runner.temp }}/p3i-results
+          retention-days: 7
+          if-no-files-found: warn
+
+  coreelec-compile:
+    name: AM6B+ CoreELEC ARM Kodi compilation
+    if: vars.P3I_CORELEC_BUILD_ENABLED == 'true' && vars.P3I_CORELEC_DIR != ''
+    runs-on: [self-hosted, linux, p3i-coreelec]
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile the exact source using the prepared CoreELEC build tree
+        env:
+          P3I_CORELEC_DIR: ${{ vars.P3I_CORELEC_DIR }}
+        run: bash tools/ci/build-coreelec-kodi.sh

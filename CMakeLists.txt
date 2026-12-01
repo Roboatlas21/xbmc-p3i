@@ -531,15 +531,6 @@ if(HOST_CAN_EXECUTE_TARGET AND ENABLE_TESTING)
   copy_files_from_filelist_to_buildtree(${CMAKE_SOURCE_DIR}/cmake/installdata/test-reference-data.txt NO_INSTALL)
   add_executable(${APP_NAME_LC}-test EXCLUDE_FROM_ALL ${CMAKE_SOURCE_DIR}/xbmc/test/xbmc-test.cpp ${test_sources})
 
-  # The native CI runner has no Amlogic kernel or libamcodec. Keep its
-  # hardware-only fallbacks out of the application and real device builds.
-  if(P3I_NATIVE_TEST_NO_AMLOGIC)
-    if(AML_FOUND)
-      message(FATAL_ERROR "Native test fallbacks must not be used with Amlogic")
-    endif()
-    target_sources(${APP_NAME_LC}-test PRIVATE ${CMAKE_SOURCE_DIR}/tools/ci/aml-native-test-stubs.cpp)
-  endif()
-
   set_target_properties(PROPERTIES ENABLE_EXPORTS ON)
 
   whole_archive(_TEST_LIBRARIES ${core_DEPENDS} ${GTEST_LIBRARY})

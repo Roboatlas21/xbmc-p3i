@@ -785,12 +785,9 @@ bool CAESinkALSA::Initialize(AEAudioFormat &format, std::string &device)
       }
     }
 
-#if defined(HAS_LIBAMCODEC)
     aml_set_audio_passthrough(m_passthrough);
-#endif
     aml_configure_simple_control(device, codec);
 
-#if defined(HAS_LIBAMCODEC)
     /* Drive the kernel's extra-PCM-layouts knob from the GUI setting so 4.0/5.0
      * HDMI channel allocations can be toggled without an on-device sysfs poke.
      * It is a global module param written before the device is opened, so the
@@ -839,7 +836,6 @@ bool CAESinkALSA::Initialize(AEAudioFormat &format, std::string &device)
                     format.m_sampleRate, inconfig.sampleRate);
       }
     }
-#endif
   }
 
   CLog::Log(LOGINFO, "CAESinkALSA::Initialize - Attempting to open device \"{}\"", device);
@@ -859,7 +855,6 @@ bool CAESinkALSA::Initialize(AEAudioFormat &format, std::string &device)
 
   CLog::Log(LOGINFO, "CAESinkALSA::Initialize - Opened device \"{}\"", device);
 
-#if defined(HAS_LIBAMCODEC)
   /* CoreELEC: on Amlogic, lift the audio DMA's system-DDR priority so heavy 4K/DV
    * decode cannot briefly starve the small audio FIFO (rare split-second dropouts).
    * Re-applied on every audio start; honours the GUI toggle (default on). */
@@ -873,7 +868,6 @@ bool CAESinkALSA::Initialize(AEAudioFormat &format, std::string &device)
         aml_set_audio_ddr_urgent(settings->GetBool(CSettings::SETTING_COREELEC_AUDIO_DDR_PRIORITY));
     }
   }
-#endif
 
   snd_pcm_chmap_t* selectedChmap = NULL;
   if (!m_passthrough)
@@ -1937,7 +1931,6 @@ void CAESinkALSA::EnumerateDevice(AEDeviceInfoList &list, const std::string &dev
       if (device.substr(0, 10) == "surround71")
       {
         info.m_displayNameExtra = "HDMI Multi Ch PCM";
-#if defined(HAS_LIBAMCODEC)
         // Keep advertised rates consistent with the cutout workaround.
         // G12B exposes native rates when its native-rate setting is enabled.
         int cpuFamily = aml_get_cpufamily_id();
@@ -1952,7 +1945,6 @@ void CAESinkALSA::EnumerateDevice(AEDeviceInfoList &list, const std::string &dev
                                       rate == 44100 || rate == 88200 || rate == 176400;
                              }),
               info.m_sampleRates.end());
-#endif
       }
       else
         info.m_displayNameExtra = "PCM";
