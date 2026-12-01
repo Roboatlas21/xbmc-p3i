@@ -1,0 +1,174 @@
+name: P3i regression tests (upstream baseline)
+
+on:
+  push:
+    branches:
+      - ci/video-eof-upstream-baseline-20261201
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: p3i-regression-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lifecycle-regression:
+    name: Upstream lifecycle and negative controls
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Run P3i lifecycle and negative controls
+        run: python3 tools/test-player-lifecycle.py --negative-controls
+
+  host-dependencies:
+    name: Build pinned host FFmpeg and libass
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install host dependency build tools
+        run: bash tools/ci/install-host-packages.sh
+      - name: Identify the native build toolchain
+        id: toolchain
+        run: |
+          digest=$(
+            {
+              gcc -dumpfullversion -dumpversion
+              dpkg-query -W libc6-dev libdav1d-dev libgnutls28-dev libva-dev libvdpau-dev
+            } | sha256sum | cut -d' ' -f1
+          )
+          echo "id=$digest" >> "$GITHUB_OUTPUT"
+      - name: Restore the native FFmpeg build
+        id: ffmpeg-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/ffmpeg
+          key: ubuntu-24.04-${{ runner.arch }}-kodi-ffmpeg-v1-${{ steps.toolchain.outputs.id }}-${{ hashFiles('tools/depends/target/ffmpeg/FFMPEG-VERSION', 'tools/depends/target/ffmpeg/001-ffmpeg-all-libpostproc-plugin.patch') }}
+      - name: Build the pinned FFmpeg dependency externally
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: |
+          archive="$RUNNER_TEMP/ffmpeg-8.1.tar.xz"
+          curl --fail --location --retry 3 --max-time 120 \
+            https://ffmpeg.org/releases/ffmpeg-8.1.tar.xz -o "$archive"
+          printf '%s  %s\n' 9deb30b93c27873564ec094693e72ff552f63a09af3175f9118672b88299a4e9495502aa0fb2dfbcd45857ba255f24b829bdd3c3c17d0f1eee75423302a9af8c "$archive" | sha512sum --check
+          tar -xf "$archive" -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/ffmpeg-8.1"
+          patch -p1 < "$GITHUB_WORKSPACE/tools/depends/target/ffmpeg/001-ffmpeg-all-libpostproc-plugin.patch"
+          ./configure --prefix="$RUNNER_TEMP/ffmpeg" --enable-shared --disable-static \
+            --enable-pic --enable-gpl --enable-libdav1d --enable-gnutls --enable-vaapi --enable-vdpau \
+            --disable-doc --disable-devices --disable-programs --disable-sdl2 --disable-vulkan --disable-debug
+          make -j"$CMAKE_BUILD_PARALLEL_LEVEL" > "$RUNNER_TEMP/ffmpeg-build.log" 2>&1 || { tail -150 "$RUNNER_TEMP/ffmpeg-build.log"; exit 1; }
+          make install
+      - name: Save the native FFmpeg build
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/ffmpeg
+          key: ${{ steps.ffmpeg-cache.outputs.cache-primary-key }}
+      - name: Restore the pinned libass build
+        id: ass-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/ass
+          key: ubuntu-24.04-${{ runner.arch }}-p3i-ass-v1-${{ steps.toolchain.outputs.id }}-${{ hashFiles('tools/depends/target/libass/LIBASS-VERSION') }}
+      - name: Build the same libass revision as CoreELEC
+        if: steps.ass-cache.outputs.cache-hit != 'true'
+        run: |
+          version=fadc390583f24eb5cf98f16925fd3adee50bca88
+          archive="$RUNNER_TEMP/libass.tar.gz"
+          curl --fail --location --retry 3 --max-time 120 \
+            "https://github.com/libass/libass/archive/$version.tar.gz" -o "$archive"
+          printf '%s  %s\n' fd8226ee4b1e1df98585fd007800611abb560a3fa4d983d2ecfbea7299c58cb2 "$archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/libass-$version"
+          autoreconf -fi
+          ./configure --prefix="$RUNNER_TEMP/ass" --enable-shared --disable-static \
+            --disable-test --enable-fontconfig --disable-libunibreak --disable-silent-rules
+          make -j"$CMAKE_BUILD_PARALLEL_LEVEL"
+          make install
+      - name: Save the pinned libass build
+        if: steps.ass-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/ass
+          key: ${{ steps.ass-cache.outputs.cache-primary-key }}
+      - name: Package host test libraries
+        run: tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/p3i-host-libs.tar.gz" ffmpeg ass
+      - uses: actions/upload-artifact@v4
+        with:
+          name: p3i-host-libs
+          path: ${{ runner.temp }}/p3i-host-libs.tar.gz
+          retention-days: 2
+          if-no-files-found: error
+
+  regressions:
+    name: P3i regression shard ${{ matrix.shard }}
+    needs: host-dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install host test tools and system libraries
+        run: bash tools/ci/install-host-packages.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: p3i-host-libs
+          path: ${{ runner.temp }}
+      - name: Configure matching host headers and libraries
+        run: |
+          tar -xzf "$RUNNER_TEMP/p3i-host-libs.tar.gz" -C "$RUNNER_TEMP"
+          echo "FFMPEG_INCLUDE=$RUNNER_TEMP/ffmpeg/include" >> "$GITHUB_ENV"
+          echo "FMT_INCLUDE=/usr/include" >> "$GITHUB_ENV"
+          echo "ASS_INCLUDE=$RUNNER_TEMP/ass/include" >> "$GITHUB_ENV"
+          echo "ASS_LIBRARY=$RUNNER_TEMP/ass/lib/libass.so" >> "$GITHUB_ENV"
+          echo "CPATH=$RUNNER_TEMP/ffmpeg/include:$RUNNER_TEMP/ass/include" >> "$GITHUB_ENV"
+          echo "LIBRARY_PATH=$RUNNER_TEMP/ffmpeg/lib:$RUNNER_TEMP/ass/lib" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/ffmpeg/lib:$RUNNER_TEMP/ass/lib" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=$RUNNER_TEMP/ffmpeg/lib/pkgconfig:$RUNNER_TEMP/ass/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "AVUTIL_LIBRARY=$(basename "$(readlink -f "$RUNNER_TEMP/ffmpeg/lib/libavutil.so")" | cut -d. -f1-3)" >> "$GITHUB_ENV"
+          printf '%s\n' "$RUNNER_TEMP/ffmpeg/lib" "$RUNNER_TEMP/ass/lib" | sudo tee /etc/ld.so.conf.d/00-p3i-ci.conf
+          sudo ldconfig
+          # Some existing harnesses build PIE sanitizer executables. Avoid ASan
+          # shadow mapping collisions on the ephemeral Ubuntu runner.
+          sudo sysctl -w vm.mmap_rnd_bits=28
+      - name: Run regression scripts and their supported negative controls
+        run: python3 tools/ci/run-regressions.py --shard ${{ matrix.shard }} --shards 8 --output "$RUNNER_TEMP/p3i-results"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p3i-regression-${{ matrix.shard }}
+          path: ${{ runner.temp }}/p3i-results
+          retention-days: 7
+          if-no-files-found: warn
+
+  coreelec-compile:
+    name: AM6B+ CoreELEC ARM Kodi compilation
+    if: vars.P3I_CORELEC_BUILD_ENABLED == 'true' && vars.P3I_CORELEC_DIR != ''
+    runs-on: [self-hosted, linux, p3i-coreelec]
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile the exact source using the prepared CoreELEC build tree
+        env:
+          P3I_CORELEC_DIR: ${{ vars.P3I_CORELEC_DIR }}
+        run: bash tools/ci/build-coreelec-kodi.sh
