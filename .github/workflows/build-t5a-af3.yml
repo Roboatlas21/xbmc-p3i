@@ -136,6 +136,10 @@ jobs:
           fetch_pinned_archive rtmpdump f1b83c10d8beb43fcc70a6e88cf4325499f25857 tar.gz CoreELEC/packages/multimedia/rtmpdump/package.mk \
             https://distfiles.macports.org/rtmpdump/f1b83c10d8beb43fcc70a6e88cf4325499f25857.tar.gz \
             https://mirrors.mit.edu/macports/distfiles/rtmpdump/f1b83c10d8beb43fcc70a6e88cf4325499f25857.tar.gz
+          fetch_pinned_archive pigz 2.8 tar.gz CoreELEC/packages/compress/pigz/package.mk \
+            https://distfiles.macports.org/pigz/pigz-2.8.tar.gz \
+            https://sources.buildroot.net/pigz/pigz-2.8.tar.gz \
+            https://zlib.net/pigz/fossils/pigz-2.8.tar.gz
           fetch_pinned_archive ncurses 6.4 tar.gz CoreELEC/packages/devel/ncurses/package.mk \
             https://ftp.gnu.org/gnu/ncurses/ncurses-6.4.tar.gz \
             https://invisible-island.net/archives/ncurses/ncurses-6.4.tar.gz
@@ -362,6 +366,10 @@ jobs:
           fetch_pinned_archive rtmpdump f1b83c10d8beb43fcc70a6e88cf4325499f25857 tar.gz CoreELEC/packages/multimedia/rtmpdump/package.mk \
             https://distfiles.macports.org/rtmpdump/f1b83c10d8beb43fcc70a6e88cf4325499f25857.tar.gz \
             https://mirrors.mit.edu/macports/distfiles/rtmpdump/f1b83c10d8beb43fcc70a6e88cf4325499f25857.tar.gz
+          fetch_pinned_archive pigz 2.8 tar.gz CoreELEC/packages/compress/pigz/package.mk \
+            https://distfiles.macports.org/pigz/pigz-2.8.tar.gz \
+            https://sources.buildroot.net/pigz/pigz-2.8.tar.gz \
+            https://zlib.net/pigz/fossils/pigz-2.8.tar.gz
           fetch_pinned_archive ncurses 6.4 tar.gz CoreELEC/packages/devel/ncurses/package.mk \
             https://ftp.gnu.org/gnu/ncurses/ncurses-6.4.tar.gz \
             https://invisible-island.net/archives/ncurses/ncurses-6.4.tar.gz
