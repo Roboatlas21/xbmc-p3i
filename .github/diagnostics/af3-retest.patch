@@ -1,0 +1,478 @@
+diff --git a/xbmc/addons/Addon.cpp b/xbmc/addons/Addon.cpp
+--- a/xbmc/addons/Addon.cpp
++++ b/xbmc/addons/Addon.cpp
+@@ -22,6 +22,7 @@
+ #include "utils/URIUtils.h"
+ #include "utils/XMLUtils.h"
+ #include "utils/log.h"
++#include "utils/AF3SettingsTrace.h"
+ 
+ #include <algorithm>
+ #include <ostream>
+@@ -353,7 +354,10 @@
+   data.m_hasUserSettings = false;
+ 
+   // there are no user settings
+-  if (!CFile::Exists(data.m_userSettingsPath))
++  const bool existsAF3 = CFile::Exists(data.m_userSettingsPath);
++  if (AF3Trace::Target(data.m_userSettingsPath))
++    AF3Trace::Log("CHECK_EXISTS", existsAF3);
++  if (!existsAF3)
+   {
+     // mark the settings as loaded
+     GetSettings(id)->SetLoaded();
+@@ -368,7 +372,10 @@
+     return false;
+   }
+ 
+-  return SettingsFromXML(doc, false, id);
++  const bool fromXML = SettingsFromXML(doc, false, id);
++  if (AF3Trace::Target(data.m_userSettingsPath))
++    AF3Trace::Log("APPLY_XML", fromXML);
++  return fromXML;
+ }
+ 
+ bool CAddon::HasSettingsToSave(AddonInstanceId id /* = ADDON_SETTINGS_ID */) const
+@@ -396,8 +403,11 @@
+ 
+   // create the XML file
+   CXBMCTinyXML doc;
+-  if (SettingsToXML(doc, id))
++  const bool encoded = SettingsToXML(doc, id);
++  if (encoded)
+     success = doc.SaveFile(data.m_userSettingsPath);
++  if (AF3Trace::Target(data.m_userSettingsPath))
++    AF3Trace::Log("SAVE_RESULT", encoded, success);
+ 
+   data.m_hasUserSettings = true;
+ 
+diff --git a/xbmc/addons/Skin.cpp b/xbmc/addons/Skin.cpp
+--- a/xbmc/addons/Skin.cpp
++++ b/xbmc/addons/Skin.cpp
+@@ -33,6 +33,7 @@
+ #include "utils/Variant.h"
+ #include "utils/XMLUtils.h"
+ #include "utils/log.h"
++#include "utils/AF3SettingsTrace.h"
+ 
+ #include <atomic>
+ #include <charconv>
+@@ -226,7 +227,10 @@
+ 
+ void CSkinInfo::Start()
+ {
+-  if (!LoadUserSettings())
++  const bool loadedAF3Settings = LoadUserSettings();
++  if (ID() == "skin.arctic.fuse.3")
++    AF3Trace::Log("START_RESULT", loadedAF3Settings);
++  if (!loadedAF3Settings)
+     CLog::Log(LOGWARNING, "CSkinInfo: failed to load skin settings");
+ 
+   if (!m_resolutions.size())
+@@ -920,6 +924,8 @@
+   }
+ 
+   TiXmlElement* settingsElement = settingsNode->ToElement();
++  if (ID() == "skin.arctic.fuse.3")
++    AF3Trace::Log("SERIALIZE", m_bools.size(), m_strings.size());
+   for (const auto& it : m_bools)
+   {
+     if (!it.second->Serialize(settingsElement))
+@@ -937,9 +943,15 @@
+ 
+ void CSkinSettingUpdateHandler::OnTimeout()
+ {
++  if (m_addon.ID() == "skin.arctic.fuse.3")
++    AF3Trace::Log("TIMER_FIRE");
++  AF3Trace::timerSave = (m_addon.ID() == "skin.arctic.fuse.3");
+   // a failed save stays pending, so the next timer or Close() retries it
+   if (m_pending.exchange(false) && !m_addon.SaveSettings())
+     m_pending = true;
++  AF3Trace::timerSave = false;
++  if (m_addon.ID() == "skin.arctic.fuse.3")
++    AF3Trace::Log("TIMER_DONE");
+ }
+ 
+ void CSkinSettingUpdateHandler::TriggerSave()
+@@ -955,6 +967,8 @@
+   // Restart() fails if the timer finished since we last looked; start it then
+   if (!m_timer.Restart())
+     m_timer.Start(DELAY);
++  if (m_addon.ID() == "skin.arctic.fuse.3")
++    AF3Trace::Log("TIMER_ARM", DELAY.count());
+ }
+ 
+ bool CSkinSettingUpdateHandler::Close()
+@@ -965,7 +979,15 @@
+   }
+ 
+   // Wait for an in-flight save before checking whether a change is still pending.
++  if (m_addon.ID() == "skin.arctic.fuse.3")
++  {
++    AF3Trace::Log("CLOSE_BEGIN", m_timer.IsRunning(), m_pending.load());
++    if (AF3Trace::holdActive)
++      AF3Trace::Step(4, 6);
++  }
+   m_timer.Stop(true);
++  if (m_addon.ID() == "skin.arctic.fuse.3")
++    AF3Trace::Log("CLOSE_END", m_timer.IsRunning(), m_pending.load());
+   return m_pending.exchange(false);
+ }
+ 
+diff --git a/xbmc/application/ApplicationSkinHandling.cpp b/xbmc/application/ApplicationSkinHandling.cpp
+--- a/xbmc/application/ApplicationSkinHandling.cpp
++++ b/xbmc/application/ApplicationSkinHandling.cpp
+@@ -45,6 +45,7 @@
+ #include "utils/URIUtils.h"
+ #include "utils/XBMCTinyXML.h"
+ #include "utils/log.h"
++#include "utils/AF3SettingsTrace.h"
+ #include "video/dialogs/GUIDialogFullScreenInfo.h"
+ 
+ using namespace KODI::MESSAGING;
+@@ -117,6 +118,8 @@
+ 
+   // The old skin's delayed save must not race the final save in UnloadSkin()
+   // or the new skin reading the same file. Keep the profile switch save policy.
++  if (g_SkinInfo && g_SkinInfo->ID() == "skin.arctic.fuse.3")
++    AF3Trace::BeginUnload();
+   if (g_SkinInfo)
+     g_SkinInfo->StopSettingsTimer();
+ 
+@@ -237,6 +240,8 @@
+     {
+       CLog::Log(LOGWARNING, "Skin load left no valid active window; activating Home");
+       windowManager.ActivateWindow(WINDOW_HOME);
++      if (skin->ID() == "skin.arctic.fuse.3" && skin->Version().asString() == "3.8.0")
++        AF3Trace::AfterHome();
+     }
+   }
+ 
+@@ -291,7 +296,16 @@
+ 
+   // after the windows' onunload actions, which may change skin settings
+   if (g_SkinInfo != nullptr && m_saveSkinOnUnloading)
+-    g_SkinInfo->SaveSettings();
++  {
++    const bool traceAF3 = g_SkinInfo->ID() == "skin.arctic.fuse.3";
++    if (traceAF3)
++      AF3Trace::Log("UNLOAD_SAVE_BEGIN");
++    const bool savedAF3 = g_SkinInfo->SaveSettings();
++    if (traceAF3)
++      AF3Trace::Log("UNLOAD_SAVE_END", savedAF3);
++    if (traceAF3)
++      AF3Trace::AfterUnloadSave(savedAF3);
++  }
+   else if (!m_saveSkinOnUnloading)
+     m_saveSkinOnUnloading = true;
+ 
+diff --git a/xbmc/platform/posix/filesystem/PosixFile.cpp b/xbmc/platform/posix/filesystem/PosixFile.cpp
+--- a/xbmc/platform/posix/filesystem/PosixFile.cpp
++++ b/xbmc/platform/posix/filesystem/PosixFile.cpp
+@@ -12,6 +12,7 @@
+ #include "filesystem/File.h"
+ #include "utils/AliasShortcutUtils.h"
+ #include "utils/log.h"
++#include "utils/AF3SettingsTrace.h"
+ 
+ #include <algorithm>
+ #include <assert.h>
+@@ -56,7 +57,11 @@
+   if (filename.empty())
+     return false;
+ 
++  m_af3Trace = AF3Trace::Target(filename);
++  const auto openStart = m_af3Trace ? AF3Trace::Now() : 0;
+   m_fd = open(filename.c_str(), O_RDONLY, S_IRUSR | S_IRGRP | S_IROTH);
++  if (m_af3Trace)
++    AF3Trace::Log("OPEN_READ", m_fd, 0, m_fd < 0 ? errno : 0, openStart);
+   m_filePos = 0;
+ 
+   return m_fd != -1;
+@@ -71,7 +76,24 @@
+   if (filename.empty())
+     return false;
+ 
++  m_af3Trace = AF3Trace::Target(filename);
++  if (m_af3Trace && bOverWrite)
++    AF3Trace::BeforeTimerOpen();
++  m_af3OpenBegin = m_af3Trace ? AF3Trace::Now() : 0;
+   m_fd = open(filename.c_str(), O_RDWR | O_CREAT | (bOverWrite ? O_TRUNC : 0), S_IWUSR | S_IRUSR | S_IRGRP | S_IWGRP | S_IROTH);
++  if (m_af3Trace)
++  {
++    m_af3OpenEnd = AF3Trace::Now();
++    if (bOverWrite && m_fd >= 0)
++      AF3Trace::AfterTruncate(m_fd);
++    // Defer logging until write returns so tracing doesn't stretch the empty-file interval.
++    if (!bOverWrite || m_fd < 0)
++    {
++      AF3Trace::Log(bOverWrite ? "TRUNCATE" : "OPEN_WRITE", m_fd, 0,
++                    m_fd < 0 ? errno : 0, m_af3OpenBegin, m_af3OpenEnd);
++      m_af3OpenBegin = 0;
++    }
++  }
+   if (m_fd < 0)
+     return false;
+ 
+@@ -85,6 +107,10 @@
+ {
+   if (m_fd >= 0)
+   {
++    if (m_af3Trace && m_af3OpenBegin)
++      AF3Trace::Log("TRUNCATE_NO_WRITE", m_fd, 0, 0, m_af3OpenBegin, m_af3OpenEnd);
++    m_af3OpenBegin = 0;
++    m_af3Trace = false;
+     close(m_fd);
+     m_fd = -1;
+     m_filePos = -1;
+@@ -106,7 +132,13 @@
+   if (uiBufSize > SSIZE_MAX)
+     uiBufSize = SSIZE_MAX;
+ 
++  const auto ioStart = m_af3Trace ? AF3Trace::Now() : 0;
+   const ssize_t res = read(m_fd, lpBuf, uiBufSize);
++  if (m_af3Trace)
++  {
++    const auto ioEnd = AF3Trace::Now();
++    AF3Trace::Log("READ", res, uiBufSize, res < 0 ? errno : 0, ioStart, ioEnd);
++  }
+   if (res < 0)
+   {
+     Seek(0, SEEK_CUR); // force update file position
+@@ -148,7 +180,18 @@
+   if (uiBufSize > SSIZE_MAX)
+     uiBufSize = SSIZE_MAX;
+ 
++  const auto ioStart = m_af3Trace ? AF3Trace::Now() : 0;
+   const ssize_t res = write(m_fd, lpBuf, uiBufSize);
++  if (m_af3Trace)
++  {
++    const auto ioEnd = AF3Trace::Now();
++    if (m_af3OpenBegin)
++    {
++      AF3Trace::Log("TRUNCATE", m_fd, 0, 0, m_af3OpenBegin, m_af3OpenEnd);
++      m_af3OpenBegin = 0;
++    }
++    AF3Trace::Log("WRITE", res, uiBufSize, res < 0 ? errno : 0, ioStart, ioEnd);
++  }
+   if (res < 0)
+   {
+     Seek(0, SEEK_CUR); // force update file position
+diff --git a/xbmc/platform/posix/filesystem/PosixFile.h b/xbmc/platform/posix/filesystem/PosixFile.h
+--- a/xbmc/platform/posix/filesystem/PosixFile.h
++++ b/xbmc/platform/posix/filesystem/PosixFile.h
+@@ -42,6 +42,9 @@
+     int64_t m_filePos = -1;
+     int64_t m_lastDropPos = -1;
+     bool    m_allowWrite = false;
++    bool m_af3Trace = false;
++    long long m_af3OpenBegin = 0;
++    long long m_af3OpenEnd = 0;
+   };
+ 
+ }
+diff --git a/xbmc/utils/AF3SettingsTrace.h b/xbmc/utils/AF3SettingsTrace.h
+new file mode 100644
+--- /dev/null
++++ b/xbmc/utils/AF3SettingsTrace.h
+@@ -0,0 +1,164 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++// Diagnostic only. No setting keys, values or XML contents are recorded.
++#pragma once
++
++#include <atomic>
++#include <sys/stat.h>
++#include <cerrno>
++#include <cstdio>
++#include <fcntl.h>
++#include <string>
++#include <sys/syscall.h>
++#include <time.h>
++#include <unistd.h>
++
++namespace AF3Trace
++{
++inline bool Target(const std::string& path)
++{
++  constexpr char suffix[] = "/addon_data/skin.arctic.fuse.3/settings.xml";
++  return path.size() >= sizeof(suffix) - 1 &&
++         path.compare(path.size() - sizeof(suffix) + 1, sizeof(suffix) - 1, suffix) == 0;
++}
++
++inline long long Now()
++{
++  timespec t{};
++  clock_gettime(CLOCK_MONOTONIC, &t);
++  return static_cast<long long>(t.tv_sec) * 1000000LL + t.tv_nsec / 1000;
++}
++
++// Numeric fields: monotonic start/end us, realtime us, TID, event, two
++// event-specific values, errno. One append per event, in RAM, no fsync.
++inline void Log(const char* event, long long a = 0, long long b = 0, int error = 0,
++                long long start = 0, long long end = 0)
++{
++  const int saved = errno;
++  if (!end)
++    end = Now();
++  if (!start)
++    start = end;
++  timespec rt{};
++  clock_gettime(CLOCK_REALTIME, &rt);
++  static const int fd = [] {
++    char path[96];
++    std::snprintf(path, sizeof(path), "/run/af3-settings-trace-%ld.tsv", static_cast<long>(getpid()));
++    return ::open(path, O_WRONLY | O_CREAT | O_EXCL | O_APPEND | O_CLOEXEC | O_NOFOLLOW, 0600);
++  }();
++  if (fd >= 0)
++  {
++    char data[224];
++    const int n = std::snprintf(data, sizeof(data), "%lld\t%lld\t%lld\t%ld\t%s\t%lld\t%lld\t%d\n",
++                                start, end, static_cast<long long>(rt.tv_sec) * 1000000LL +
++                                rt.tv_nsec / 1000, syscall(SYS_gettid), event, a, b, error);
++    if (n > 0 && n < static_cast<int>(sizeof(data)))
++    {
++      const ssize_t written = ::write(fd, data, static_cast<size_t>(n));
++      (void)written;
++    }
++  }
++  errno = saved;
++}
++
++// One-shot scheduling test. The active AF3 directory must be the explicitly
++// armed scratch directory, and the actual file must be the isolated copy.
++// This does not write settings, alter the timer delay, or fake a read result.
++inline std::atomic<int> phase{0};
++inline thread_local bool timerSave = false;
++inline std::atomic<bool> holdActive{false};
++
++inline bool IsSandbox()
++{
++  struct stat copy{}, live{}, signal{}, a{}, b{};
++  constexpr const char* scratch =
++      "/storage/.config/kodi-utilities/af3-settings-retest/active/skin.arctic.fuse.3";
++  constexpr const char* active =
++      "/storage/.kodi/userdata/addon_data/skin.arctic.fuse.3";
++  const std::string flag = std::string(scratch) + "/.allow-schedule-test";
++  const std::string source = std::string(scratch) + "/settings.xml";
++  const std::string dest = std::string(active) + "/settings.xml";
++  return ::lstat(scratch, &copy) == 0 && S_ISDIR(copy.st_mode) &&
++         ::stat(active, &live) == 0 && live.st_dev == copy.st_dev && live.st_ino == copy.st_ino &&
++         ::lstat(flag.c_str(), &signal) == 0 && S_ISREG(signal.st_mode) && signal.st_uid == 0 &&
++         ::lstat(source.c_str(), &a) == 0 && S_ISREG(a.st_mode) && a.st_nlink == 1 &&
++         ::lstat(dest.c_str(), &b) == 0 && a.st_dev == b.st_dev && a.st_ino == b.st_ino;
++}
++
++inline bool Step(int before, int after)
++{
++  return phase.compare_exchange_strong(before, after);
++}
++
++inline void WaitWhile(int expected)
++{
++  const long long until = Now() + 1250000;
++  while (phase.load() == expected && Now() < until)
++    usleep(250);
++  if (Step(expected, 9))
++    Log(expected == 3 && !holdActive ? "GATE_NO_LATE_WRITER" : "GATE_TIMEOUT", expected);
++}
++
++inline void AfterHome()
++{
++  if (IsSandbox() && Step(0, 1))
++    Log("GATE_ARMED");
++  else
++    Log("GATE_INACTIVE");
++}
++
++inline void BeginUnload()
++{
++  if (phase.load() == 1 && IsSandbox() && Step(1, 2))
++  {
++    Log("GATE_UNLOAD");
++    struct stat marker{};
++    if (::lstat("/storage/.config/kodi-utilities/af3-settings-retest/active/skin.arctic.fuse.3/.hold-active", &marker) == 0 &&
++        S_ISREG(marker.st_mode) && marker.st_uid == 0)
++    {
++      holdActive = true;
++      Log("GATE_AWAIT_ACTIVE");
++      if (Step(2, 3))
++        WaitWhile(3);
++    }
++  }
++}
++
++inline void AfterUnloadSave(bool saved)
++{
++  if (phase.load() != 2)
++    return;
++  if (!saved || !IsSandbox())
++  {
++    phase.store(9);
++    Log("GATE_ABORT");
++    return;
++  }
++  Log("GATE_WAIT_FOR_TIMER");
++  if (Step(2, 3))
++    WaitWhile(3);
++}
++
++inline void BeforeTimerOpen()
++{
++  if (timerSave && phase.load() == 2 && holdActive)
++    WaitWhile(2);
++}
++
++inline void AfterTruncate(int fd)
++{
++  if (timerSave && phase.load() == 3 && IsSandbox() && Step(3, 4))
++  {
++    Log("GATE_WRITER_HELD", fd);
++    WaitWhile(4);
++    if (holdActive && phase.load() == 6)
++      usleep(200000);
++    Log("GATE_WRITER_RELEASED", fd, phase.load());
++  }
++}
++
++inline void AfterRead(long long bytes)
++{
++  if (phase.load() == 4 && !timerSave && Step(4, 5))
++    Log("GATE_READER_FINISHED", bytes);
++}
++} // namespace AF3Trace
+diff --git a/xbmc/utils/XBMCTinyXML.cpp b/xbmc/utils/XBMCTinyXML.cpp
+--- a/xbmc/utils/XBMCTinyXML.cpp
++++ b/xbmc/utils/XBMCTinyXML.cpp
+@@ -16,6 +16,7 @@
+ #include "utils/StringUtils.h"
+ #include "utils/Utf8Utils.h"
+ #include "utils/log.h"
++#include "utils/AF3SettingsTrace.h"
+ 
+ #define MAX_ENTITY_LENGTH 8 // size of largest entity "&#xNNNN;"
+ #define BUFFER_SIZE 4096
+@@ -58,7 +59,14 @@
+   XFILE::CFile file;
+   std::vector<uint8_t> buffer;
+ 
+-  if (file.LoadFile(value, buffer) <= 0)
++  const bool traceAF3 = AF3Trace::Target(_filename);
++  const auto readBegin = traceAF3 ? AF3Trace::Now() : 0;
++  const auto countAF3 = file.LoadFile(value, buffer);
++  if (traceAF3)
++    AF3Trace::Log("LOAD_BYTES", countAF3, buffer.size(), 0, readBegin);
++  if (traceAF3)
++    AF3Trace::AfterRead(countAF3);
++  if (countAF3 <= 0)
+   {
+     SetError(TIXML_ERROR_OPENING_FILE, NULL, NULL, TIXML_ENCODING_UNKNOWN);
+     return false;
+@@ -76,6 +84,8 @@
+   else
+     Parse(data, encoding);
+ 
++  if (traceAF3)
++    AF3Trace::Log("PARSE_XML", !Error(), ErrorId());
+   if (Error())
+     return false;
+   return true;
