@@ -27,13 +27,36 @@ jobs:
     outputs:
       key: ${{ steps.tcname.outputs.key }}
     steps:
+      - name: Check for a completed ARM32 toolchain
+        id: ready
+        uses: actions/cache/restore@v4
+        with:
+          lookup-only: true
+          path: |
+            CoreELEC/build.*/toolchain
+            CoreELEC/build.*/.stamps
+            CoreELEC/build.*/install_init
+            CoreELEC/build.*/build/glibc-*/.armv8a-libreelec-linux-gnueabihf/elf/ld*.so*
+            CoreELEC/build.*/build/glibc-*/.armv8a-libreelec-linux-gnueabihf/libc.so*
+            CoreELEC/build.*/build/glibc-*/.armv8a-libreelec-linux-gnueabihf/math/libm.so*
+            CoreELEC/build.*/build/glibc-*/.armv8a-libreelec-linux-gnueabihf/nptl/libpthread.so*
+            CoreELEC/build.*/build/glibc-*/.armv8a-libreelec-linux-gnueabihf/rt/librt.so*
+            CoreELEC/build.*/build/glibc-*/.armv8a-libreelec-linux-gnueabihf/resolv/lib*.so*
+            CoreELEC/build.*/build/gcc-*/.x86_64-linux-gnu/armv8a-libreelec-linux-gnueabihf/libgcc/libgcc_s.so*
+            CoreELEC/build.*/build/groovy-*
+            CoreELEC/build.*/build/commons-lang3-*
+            CoreELEC/build.*/build/commons-text-*
+          key: ${{ env.CACHE_EPOCH }}-toolchain
+
       - name: Check out workflow branch
+        if: steps.ready.outputs.cache-hit != 'true'
         uses: actions/checkout@v4
         with:
           path: workflow
           persist-credentials: false
 
       - name: Check out Pannal CoreELEC
+        if: steps.ready.outputs.cache-hit != 'true'
         uses: actions/checkout@v4
         with:
           repository: pannal/CoreELEC
@@ -42,6 +65,7 @@ jobs:
           persist-credentials: false
 
       - name: Check out exact patched p3i Kodi source
+        if: steps.ready.outputs.cache-hit != 'true'
         uses: actions/checkout@v4
         with:
           repository: Roboatlas21/xbmc-p3i
@@ -51,6 +75,7 @@ jobs:
           persist-credentials: false
 
       - name: Check out matching p3i Estuary source
+        if: steps.ready.outputs.cache-hit != 'true'
         uses: actions/checkout@v4
         with:
           repository: pannal/skin.p3i.estuary
@@ -59,6 +84,7 @@ jobs:
           persist-credentials: false
 
       - name: Check out Pannal NG kernel and media modules
+        if: steps.ready.outputs.cache-hit != 'true'
         uses: actions/checkout@v4
         with:
           repository: pannal/linux-amlogic
@@ -67,6 +93,7 @@ jobs:
           persist-credentials: false
 
       - name: Check out Pannal media modules
+        if: steps.ready.outputs.cache-hit != 'true'
         uses: actions/checkout@v4
         with:
           repository: pannal/media_modules-aml
@@ -75,27 +102,31 @@ jobs:
           persist-credentials: false
 
       - name: Wire local NG kernel source
+        if: steps.ready.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
           ln -s "$GITHUB_WORKSPACE/linux-amlogic-local" "$HOME/linux-amlogic-local"
 
       - name: Reclaim runner disk and install host prerequisites
+        if: steps.ready.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/share/swift /opt/hostedtoolcache/CodeQL
+          test -s /etc/apt/sources.list.d/ubuntu.sources
           if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
             sudo sed -Ei 's#https?://[a-z0-9.-]*archive.ubuntu.com/ubuntu/?#https://archive.ubuntu.com/ubuntu/#g; s#http://security.ubuntu.com/ubuntu/?#https://security.ubuntu.com/ubuntu/#g' /etc/apt/sources.list.d/ubuntu.sources
           fi
-          sudo apt-get -o Acquire::Retries=3 update -qq
-          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 install -y --no-install-recommends \
             build-essential python3 git make rsync bc gawk gperf gettext \
             libssl-dev libxml2-utils libxml-parser-perl libparse-yapp-perl groff unzip zip xz-utils \
             cpio patch curl file lzop
           df -hP "$GITHUB_WORKSPACE"
 
       - name: Configure portable CoreELEC build
+        if: steps.ready.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -104,6 +135,7 @@ jobs:
           printf '%s\n' 'CCACHE_CACHE_SIZE="4G"' > CoreELEC/.coreelec/options
 
       - name: Fetch pinned dependency archives from working HTTPS mirrors
+        if: steps.ready.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -152,6 +184,7 @@ jobs:
 
 
       - name: Check the device source and AF3 changes
+        if: steps.ready.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -164,6 +197,7 @@ jobs:
           git diff --stat HEAD~2 HEAD
 
       - name: Restore prior ARM32 toolchain or partial dependency build
+        if: steps.ready.outputs.cache-hit != 'true'
         id: restore
         uses: actions/cache/restore@v4
         with:
@@ -186,6 +220,7 @@ jobs:
             ${{ env.CACHE_EPOCH }}-partial-
 
       - name: Compile toolchain and its dependencies
+        if: steps.ready.outputs.cache-hit != 'true'
         id: compile
         shell: bash
         run: |
@@ -206,7 +241,7 @@ jobs:
           du -sh build.*/toolchain build.*/.ccache* || true
 
       - name: Save toolchain build log
-        if: always()
+        if: always() && steps.ready.outputs.cache-hit != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: t5a-toolchain-log-${{ github.run_attempt }}
@@ -215,6 +250,7 @@ jobs:
           retention-days: 2
 
       - name: Verify cross compiler
+        if: steps.ready.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -233,7 +269,7 @@ jobs:
             echo "key=$CACHE_EPOCH-partial-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           fi
       - name: Cache ARM32 toolchain and dependency state
-        if: always() && !cancelled() && steps.restore.outputs.cache-hit != 'true' && steps.compile.outcome != 'skipped'
+        if: always() && !cancelled() && steps.ready.outputs.cache-hit != 'true' && steps.restore.outputs.cache-hit != 'true' && steps.compile.outcome != 'skipped'
         uses: actions/cache/save@v4
         with:
           path: |
@@ -315,11 +351,12 @@ jobs:
         run: |
           set -euo pipefail
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/share/swift /opt/hostedtoolcache/CodeQL
+          test -s /etc/apt/sources.list.d/ubuntu.sources
           if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
             sudo sed -Ei 's#https?://[a-z0-9.-]*archive.ubuntu.com/ubuntu/?#https://archive.ubuntu.com/ubuntu/#g; s#http://security.ubuntu.com/ubuntu/?#https://security.ubuntu.com/ubuntu/#g' /etc/apt/sources.list.d/ubuntu.sources
           fi
-          sudo apt-get -o Acquire::Retries=3 update -qq
-          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 install -y --no-install-recommends \
             build-essential python3 git make rsync bc gawk gperf gettext \
             libssl-dev libxml2-utils libxml-parser-perl libparse-yapp-perl groff unzip zip xz-utils \
             cpio patch curl file lzop
