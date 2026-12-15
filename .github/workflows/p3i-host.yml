@@ -1,0 +1,244 @@
+name: P3i Home fallback - host suite
+on:
+  push:
+    branches: [ci/home-fallback-p3i-host-20261215]
+    paths: ['.github/workflows/p3i-host.yml', '.github/p3i-host/**']
+permissions:
+  contents: read
+jobs:
+  host-dependencies:
+    name: Build pinned host FFmpeg and libass
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 8
+      - name: Test exact merge tree
+        run: |
+          cp -r .github/p3i-host "$RUNNER_TEMP/harness"
+          git checkout --detach 5144ba2d807a1abcafe5410b37d224e9fb203e8f
+          test "$(git rev-parse HEAD^{tree})" = 717ef886b65bc67425ff14e0dab92fb3e3a23af4
+          git diff --check 203a7aa017e9de758173e1a1f52a9ef630d37ec1 HEAD
+          git diff --stat 203a7aa017e9de758173e1a1f52a9ef630d37ec1 HEAD
+          git status --porcelain
+      - name: Install host dependency build tools
+        run: bash "$RUNNER_TEMP/harness/install-host-packages.sh"
+      - name: Identify the native build toolchain
+        id: toolchain
+        run: |
+          digest=$(
+            {
+              gcc -dumpfullversion -dumpversion
+              dpkg-query -W libc6-dev libdav1d-dev libgnutls28-dev libva-dev libvdpau-dev
+            } | sha256sum | cut -d' ' -f1
+          )
+          echo "id=$digest" >> "$GITHUB_OUTPUT"
+      - name: Restore the native FFmpeg build
+        id: ffmpeg-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/ffmpeg
+          key: ubuntu-24.04-${{ runner.arch }}-kodi-ffmpeg-v1-${{ steps.toolchain.outputs.id }}-${{ hashFiles('tools/depends/target/ffmpeg/FFMPEG-VERSION', 'tools/depends/target/ffmpeg/001-ffmpeg-all-libpostproc-plugin.patch') }}
+      - name: Build the pinned FFmpeg dependency externally
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: |
+          archive="$RUNNER_TEMP/ffmpeg-8.1.tar.xz"
+          curl --fail --location --retry 3 --max-time 120 \
+            https://ffmpeg.org/releases/ffmpeg-8.1.tar.xz -o "$archive"
+          printf '%s  %s\n' 9deb30b93c27873564ec094693e72ff552f63a09af3175f9118672b88299a4e9495502aa0fb2dfbcd45857ba255f24b829bdd3c3c17d0f1eee75423302a9af8c "$archive" | sha512sum --check
+          tar -xf "$archive" -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/ffmpeg-8.1"
+          patch -p1 < "$GITHUB_WORKSPACE/tools/depends/target/ffmpeg/001-ffmpeg-all-libpostproc-plugin.patch"
+          ./configure --prefix="$RUNNER_TEMP/ffmpeg" --enable-shared --disable-static \
+            --enable-pic --enable-gpl --enable-libdav1d --enable-gnutls --enable-vaapi --enable-vdpau \
+            --disable-doc --disable-devices --disable-programs --disable-sdl2 --disable-vulkan --disable-debug
+          make -j"$CMAKE_BUILD_PARALLEL_LEVEL" > "$RUNNER_TEMP/ffmpeg-build.log" 2>&1 || { tail -150 "$RUNNER_TEMP/ffmpeg-build.log"; exit 1; }
+          make install
+      - name: Save the native FFmpeg build
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/ffmpeg
+          key: ${{ steps.ffmpeg-cache.outputs.cache-primary-key }}
+      - name: Restore the pinned libass build
+        id: ass-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/ass
+          key: ubuntu-24.04-${{ runner.arch }}-p3i-ass-v1-${{ steps.toolchain.outputs.id }}-${{ hashFiles('tools/depends/target/libass/LIBASS-VERSION') }}
+      - name: Build the same libass revision as CoreELEC
+        if: steps.ass-cache.outputs.cache-hit != 'true'
+        run: |
+          version=fadc390583f24eb5cf98f16925fd3adee50bca88
+          archive="$RUNNER_TEMP/libass.tar.gz"
+          curl --fail --location --retry 3 --max-time 120 \
+            "https://github.com/libass/libass/archive/$version.tar.gz" -o "$archive"
+          printf '%s  %s\n' fd8226ee4b1e1df98585fd007800611abb560a3fa4d983d2ecfbea7299c58cb2 "$archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/libass-$version"
+          autoreconf -fi
+          ./configure --prefix="$RUNNER_TEMP/ass" --enable-shared --disable-static \
+            --disable-test --enable-fontconfig --disable-libunibreak --disable-silent-rules
+          make -j"$CMAKE_BUILD_PARALLEL_LEVEL"
+          make install
+      - name: Save the pinned libass build
+        if: steps.ass-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/ass
+          key: ${{ steps.ass-cache.outputs.cache-primary-key }}
+      - name: Prepare pinned source and tool fixtures
+        run: |
+          mkdir -p "$RUNNER_TEMP/p3i-fixtures"
+          # Keep failures visible without preventing unrelated tests from running.
+          for fixture in kernel ffmpeg bluray schema fmt plexmod; do
+            if bash $RUNNER_TEMP/harness/prepare-test-fixtures.sh "$fixture" > "$RUNNER_TEMP/p3i-fixtures/$fixture.log" 2>&1; then
+              echo "$fixture: ready"
+              echo "$fixture: ready" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::warning::Fixture $fixture failed; dependent tests will still report their failures"
+              tail -100 "$RUNNER_TEMP/p3i-fixtures/$fixture.log"
+              echo "$fixture: setup failed" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+      - name: Package host test libraries
+        run: tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/p3i-host-libs.tar.gz" ffmpeg ass p3i-fixtures
+      - uses: actions/upload-artifact@v4
+        with:
+          name: p3i-host-libs
+          path: ${{ runner.temp }}/p3i-host-libs.tar.gz
+          retention-days: 2
+          if-no-files-found: error
+
+  regressions:
+    name: P3i regression shard ${{ matrix.shard }}
+    needs: host-dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 8
+      - name: Test exact merge tree
+        run: |
+          cp -r .github/p3i-host "$RUNNER_TEMP/harness"
+          git checkout --detach 5144ba2d807a1abcafe5410b37d224e9fb203e8f
+          test "$(git rev-parse HEAD^{tree})" = 717ef886b65bc67425ff14e0dab92fb3e3a23af4
+          git diff --check 203a7aa017e9de758173e1a1f52a9ef630d37ec1 HEAD
+          git diff --stat 203a7aa017e9de758173e1a1f52a9ef630d37ec1 HEAD
+          git status --porcelain
+      - name: Install host test tools and system libraries
+        run: bash "$RUNNER_TEMP/harness/install-host-packages.sh"
+      - uses: actions/download-artifact@v4
+        with:
+          name: p3i-host-libs
+          path: ${{ runner.temp }}
+      - name: Configure matching host headers and libraries
+        run: |
+          tar -xzf "$RUNNER_TEMP/p3i-host-libs.tar.gz" -C "$RUNNER_TEMP"
+          echo "FFMPEG_INCLUDE=$RUNNER_TEMP/ffmpeg/include" >> "$GITHUB_ENV"
+          fixtures="$RUNNER_TEMP/p3i-fixtures"
+          echo "FMT_INCLUDE_DIR=$fixtures/fmt/include" >> "$GITHUB_ENV"
+          echo "PM4K_ROOT=$(dirname "$GITHUB_WORKSPACE")/script.plexmod" >> "$GITHUB_ENV"
+          echo "FMT_INCLUDE=$fixtures/fmt/include" >> "$GITHUB_ENV"
+          echo "CE_FMT_INCLUDE=$fixtures/fmt/include" >> "$GITHUB_ENV"
+          echo "P3I_KERNEL_ROOT=$fixtures/kernel" >> "$GITHUB_ENV"
+          echo "P3I_FFMPEG_SOURCE=$fixtures/ffmpeg-source" >> "$GITHUB_ENV"
+          echo "P3I_BLURAY_INCLUDE=$fixtures/bluray/include" >> "$GITHUB_ENV"
+          echo "JSON_SCHEMA_BUILDER=$fixtures/bin/JsonSchemaBuilder" >> "$GITHUB_ENV"
+          if [ -d "$fixtures/script.plexmod/.git" ]; then
+            mv "$fixtures/script.plexmod" "$(dirname "$GITHUB_WORKSPACE")/script.plexmod"
+          fi
+          echo "ASS_INCLUDE=$RUNNER_TEMP/ass/include" >> "$GITHUB_ENV"
+          echo "ASS_LIBRARY=$RUNNER_TEMP/ass/lib/libass.so" >> "$GITHUB_ENV"
+          echo "CPATH=$RUNNER_TEMP/ffmpeg/include:$RUNNER_TEMP/ass/include" >> "$GITHUB_ENV"
+          echo "LIBRARY_PATH=$RUNNER_TEMP/ffmpeg/lib:$RUNNER_TEMP/ass/lib" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/ffmpeg/lib:$RUNNER_TEMP/ass/lib" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=$RUNNER_TEMP/ffmpeg/lib/pkgconfig:$RUNNER_TEMP/ass/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "AVUTIL_LIBRARY=$(basename "$(readlink -f "$RUNNER_TEMP/ffmpeg/lib/libavutil.so")" | cut -d. -f1-3)" >> "$GITHUB_ENV"
+          printf '%s\n' "$RUNNER_TEMP/ffmpeg/lib" "$RUNNER_TEMP/ass/lib" | sudo tee /etc/ld.so.conf.d/00-p3i-ci.conf
+          sudo ldconfig
+      - name: Run Pannal host tests
+        run: python3 "$RUNNER_TEMP/harness/run.py" "${{ matrix.shard }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p3i-regression-${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/p3i-results/summary.json
+            ${{ runner.temp }}/p3i-results/*/test.log
+          retention-days: 7
+          if-no-files-found: warn
+
+  baseline:
+    name: Compare failed or blocked tests against unmodified dev
+    needs: [host-dependencies, regressions]
+    if: ${{ !cancelled() && needs.regressions.result == 'failure' && needs.host-dependencies.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 8
+      - name: Test unmodified dev
+        run: |
+          cp -r .github/p3i-host "$RUNNER_TEMP/harness"
+          git checkout --detach 203a7aa017e9de758173e1a1f52a9ef630d37ec1
+          git status --porcelain
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: p3i-regression-*
+          path: ${{ runner.temp }}/prior
+      - name: Install host test tools and system libraries
+        run: bash "$RUNNER_TEMP/harness/install-host-packages.sh"
+      - uses: actions/download-artifact@v4
+        with:
+          name: p3i-host-libs
+          path: ${{ runner.temp }}
+      - name: Configure matching host headers and libraries
+        run: |
+          tar -xzf "$RUNNER_TEMP/p3i-host-libs.tar.gz" -C "$RUNNER_TEMP"
+          echo "FFMPEG_INCLUDE=$RUNNER_TEMP/ffmpeg/include" >> "$GITHUB_ENV"
+          fixtures="$RUNNER_TEMP/p3i-fixtures"
+          echo "FMT_INCLUDE_DIR=$fixtures/fmt/include" >> "$GITHUB_ENV"
+          echo "PM4K_ROOT=$(dirname "$GITHUB_WORKSPACE")/script.plexmod" >> "$GITHUB_ENV"
+          echo "FMT_INCLUDE=$fixtures/fmt/include" >> "$GITHUB_ENV"
+          echo "CE_FMT_INCLUDE=$fixtures/fmt/include" >> "$GITHUB_ENV"
+          echo "P3I_KERNEL_ROOT=$fixtures/kernel" >> "$GITHUB_ENV"
+          echo "P3I_FFMPEG_SOURCE=$fixtures/ffmpeg-source" >> "$GITHUB_ENV"
+          echo "P3I_BLURAY_INCLUDE=$fixtures/bluray/include" >> "$GITHUB_ENV"
+          echo "JSON_SCHEMA_BUILDER=$fixtures/bin/JsonSchemaBuilder" >> "$GITHUB_ENV"
+          if [ -d "$fixtures/script.plexmod/.git" ]; then
+            mv "$fixtures/script.plexmod" "$(dirname "$GITHUB_WORKSPACE")/script.plexmod"
+          fi
+          echo "ASS_INCLUDE=$RUNNER_TEMP/ass/include" >> "$GITHUB_ENV"
+          echo "ASS_LIBRARY=$RUNNER_TEMP/ass/lib/libass.so" >> "$GITHUB_ENV"
+          echo "CPATH=$RUNNER_TEMP/ffmpeg/include:$RUNNER_TEMP/ass/include" >> "$GITHUB_ENV"
+          echo "LIBRARY_PATH=$RUNNER_TEMP/ffmpeg/lib:$RUNNER_TEMP/ass/lib" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/ffmpeg/lib:$RUNNER_TEMP/ass/lib" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=$RUNNER_TEMP/ffmpeg/lib/pkgconfig:$RUNNER_TEMP/ass/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "AVUTIL_LIBRARY=$(basename "$(readlink -f "$RUNNER_TEMP/ffmpeg/lib/libavutil.so")" | cut -d. -f1-3)" >> "$GITHUB_ENV"
+          printf '%s\n' "$RUNNER_TEMP/ffmpeg/lib" "$RUNNER_TEMP/ass/lib" | sudo tee /etc/ld.so.conf.d/00-p3i-ci.conf
+          sudo ldconfig
+      - name: Run Pannal host tests
+        run: python3 "$RUNNER_TEMP/harness/run.py" baseline
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p3i-baseline
+          path: |
+            ${{ runner.temp }}/p3i-results/summary.json
+            ${{ runner.temp }}/p3i-results/*/test.log
+          retention-days: 7
+          if-no-files-found: warn
