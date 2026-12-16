@@ -1,0 +1,43 @@
+name: P3i skin settings - compare timing tests
+on:
+  push:
+    branches: [ci/skin-settings-p3i-host-20261215]
+    paths: ['.github/workflows/compare-p3i-settings-timing.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 8
+          persist-credentials: false
+      - name: Check the only production difference
+        run: |
+          git diff --stat 203a7aa017e9de758173e1a1f52a9ef630d37ec1 691788dcb4795bddb3f8c05dcb97d62ecf5070f7
+          test "$(git rev-parse 691788dcb4795bddb3f8c05dcb97d62ecf5070f7^)" = 203a7aa017e9de758173e1a1f52a9ef630d37ec1
+          test "$(git rev-parse 691788dcb4795bddb3f8c05dcb97d62ecf5070f7^{tree})" = 57602ade31376ecbc8ffad87efaf394274f55d57
+      - name: Compare three isolated runs per revision
+        run: |
+          result=0
+          for leg in dev-1 settings-1 settings-2 dev-2 dev-3 settings-3; do
+            case "$leg" in
+              dev-*) revision=203a7aa017e9de758173e1a1f52a9ef630d37ec1 ;;
+              settings-*) revision=691788dcb4795bddb3f8c05dcb97d62ecf5070f7 ;;
+            esac
+            git checkout --detach "$revision"
+            test "$(git rev-parse HEAD)" = "$revision"
+            echo "$leg $revision"
+            python3 tools/run-p3i-tests.py --output "$RUNNER_TEMP/comparison/$leg" --strict --jobs 1 --only active-area-admission invoker-reuse-corrected || result=1
+          done
+          exit "$result"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: comparison
+          path: |
+            ${{ runner.temp }}/comparison/*/summary.json
+            ${{ runner.temp }}/comparison/*/*/test.log
+          retention-days: 7
