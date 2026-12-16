@@ -804,6 +804,7 @@ bool CAddonInstallJob::DoWork()
   auto& addonMgr = CServiceBroker::GetAddonMgr();
   static std::atomic<uint64_t> latestSkinUpdate{0};
   uint64_t updateId{0};
+  bool callbackCompleted{true};
   AddonInfoPtr previousSkin;
   // During startup migration the GUI thread is waiting for the installer and
   // hasn't loaded a skin yet. It cannot service a synchronous callback.
@@ -811,7 +812,7 @@ bool CAddonInstallJob::DoWork()
   {
     // Check the selection and arm recovery together on the GUI thread. The user
     // can switch skins while the installer is waiting for the unload.
-    CServiceBroker::GetAppMessenger()->SendCallback([this, &updateId] {
+    callbackCompleted = CServiceBroker::GetAppMessenger()->SendCallback([this, &updateId] {
       if (!g_SkinInfo || !m_addon->IsInUse())
         return;
 
@@ -820,17 +821,17 @@ bool CAddonInstallJob::DoWork()
       components.GetComponent<CApplicationSkinHandling>()->BeginSkinUpdate(m_addon->ID());
     });
 
-    if (updateId != 0)
+    if (callbackCompleted && updateId != 0)
       previousSkin = addonMgr.GetAddonInfo(m_addon->ID(), AddonType::SKIN);
   }
 
-  const auto finishSkinUpdate = [this, &addonMgr, &previousSkin, updateId](bool failed) {
+  const auto finishSkinUpdate = [&](bool failed) {
     if (updateId == 0 || updateId != latestSkinUpdate)
       return;
 
     // LoadAddon checks the version on disk. If the old files are gone, let ReloadSkin
     // use its normal fallback instead of leaving the window manager uninitialized.
-    if (failed)
+    if (failed && callbackCompleted)
     {
       const std::string& id = m_addon->ID();
       if (!previousSkin || !addonMgr.LoadAddon(id, previousSkin->Origin(), previousSkin->Version()))
@@ -847,6 +848,14 @@ bool CAddonInstallJob::DoWork()
       components.GetComponent<CApplicationSkinHandling>()->EndSkinUpdate(failed);
     });
   };
+
+  // An interrupted unload can leave the GUI partially torn down. The original
+  // add-on is still registered, so only the GUI needs recovery in this case.
+  if (!callbackCompleted)
+  {
+    finishSkinUpdate(true);
+    return false;
+  }
 
   if (!addonMgr.UnloadAddon(m_addon->ID()))
   {
