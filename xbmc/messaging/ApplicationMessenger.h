@@ -254,6 +254,9 @@ public:
    */
   int SendMsg(uint32_t messageId);
 
+  //! Run a callback on the GUI thread and wait for it to finish. Do not hold a lock.
+  void SendCallback(std::function<void()> callback);
+
   /*!
    * \brief Send a blocking message and wait for a response
    *

@@ -243,7 +243,6 @@ public:
 
   static std::set<CSkinSettingPtr> ParseSettings(const TiXmlElement* rootElement);
 
-  void OnPreInstall() override;
   void OnPostInstall(bool update, bool modal) override;
 
   // skin timer methods
