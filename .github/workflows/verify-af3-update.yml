@@ -1,0 +1,61 @@
+name: P3i skin reload controls for update fix
+on:
+  push:
+    branches: [ci/t5a-dev-20261213-af3-arm32]
+    paths: ['.github/workflows/verify-af3-update.yml']
+permissions:
+  contents: read
+jobs:
+  skin:
+    name: Skin reload on ${{ matrix.version }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: dev
+            revision: 5decc5f835f6e822986fa94f65b84e4d04944aba
+          - version: update
+            revision: 1a4b5fb16c2de30e9b1ebe4e56f28da623ead99c
+          - version: combined
+            revision: 1a4b5fb16c2de30e9b1ebe4e56f28da623ead99c
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.revision }}
+          persist-credentials: false
+      - name: Confirm revision
+        run: |
+          test "$(git rev-parse HEAD)" = "${{ matrix.revision }}"
+          git log -1 --oneline
+          g++ --version
+      - name: Check out the settings fix
+        if: matrix.version == 'combined'
+        uses: actions/checkout@v4
+        with:
+          ref: 255123f63260445be9a430ea600803c1ef59f576
+          path: settings-fix
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Add settings fix to the update branch
+        if: matrix.version == 'combined'
+        run: |
+          set -euo pipefail
+          git -C settings-fix diff --full-index HEAD^ HEAD > "$RUNNER_TEMP/timer.patch"
+          echo "6c374662a3fa3b7cf19d42ab144a46987658876231d02299642d26845c38eafa  $RUNNER_TEMP/timer.patch" | sha256sum -c -
+          git apply --whitespace=error "$RUNNER_TEMP/timer.patch"
+          git diff --check
+          git diff --stat
+      - name: Run P3i skin reload test with negative controls
+        run: |
+          python3 tools/run-p3i-tests.py --only aml-skin-reload --strict --config <(echo '{"aml-skin-reload":["--negative-controls"]}') --output "$RUNNER_TEMP/results"
+      - name: Show skin reload results
+        if: always()
+        run: cat "$RUNNER_TEMP/results/aml-skin-reload/test.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: skin-${{ matrix.version }}
+          path: ${{ runner.temp }}/results
+          retention-days: 7
