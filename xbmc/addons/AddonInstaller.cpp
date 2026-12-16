@@ -817,45 +817,48 @@ bool CAddonInstallJob::DoWork()
 
       auto& components = CServiceBroker::GetAppComponents();
       updateId = ++latestSkinUpdate;
-      components.GetComponent<CApplicationSkinHandling>()->UnloadSkin();
+      components.GetComponent<CApplicationSkinHandling>()->BeginSkinUpdate(m_addon->ID());
     });
 
     if (updateId != 0)
       previousSkin = addonMgr.GetAddonInfo(m_addon->ID(), AddonType::SKIN);
   }
 
-  const auto recoverSkin = [this, &addonMgr, &previousSkin, updateId] {
+  const auto finishSkinUpdate = [this, &addonMgr, &previousSkin, updateId](bool failed) {
     if (updateId == 0 || updateId != latestSkinUpdate)
       return;
 
     // LoadAddon checks the version on disk. If the old files are gone, let ReloadSkin
     // use its normal fallback instead of leaving the window manager uninitialized.
-    const std::string& id = m_addon->ID();
-    if (!previousSkin || !addonMgr.LoadAddon(id, previousSkin->Origin(), previousSkin->Version()))
-      CLog::Log(LOGWARNING, "Could not restore {} after a failed skin update", id);
+    if (failed)
+    {
+      const std::string& id = m_addon->ID();
+      if (!previousSkin || !addonMgr.LoadAddon(id, previousSkin->Origin(), previousSkin->Version()))
+        CLog::Log(LOGWARNING, "Could not restore {} after a failed skin update", id);
+    }
 
-    CServiceBroker::GetAppMessenger()->PostCallback([id, updateId] {
+    CServiceBroker::GetAppMessenger()->PostCallback([failed, updateId] {
       // A retry can unload the same skin before this callback reaches the GUI thread.
-      // Only the latest attempt may bypass the normal reload guard.
+      // Only the latest attempt may end the replacement.
       if (updateId != latestSkinUpdate)
         return;
 
       auto& components = CServiceBroker::GetAppComponents();
-      components.GetComponent<CApplicationSkinHandling>()->ReloadSkin(false, id);
+      components.GetComponent<CApplicationSkinHandling>()->EndSkinUpdate(failed);
     });
   };
 
   if (!addonMgr.UnloadAddon(m_addon->ID()))
   {
     CLog::Log(LOGERROR, "CAddonInstallJob[{}]: failed to unload addon.", m_addon->ID());
-    recoverSkin();
+    finishSkinUpdate(true);
     return false;
   }
 
   // perform install
   if (!Install(installFrom, m_repo))
   {
-    recoverSkin();
+    finishSkinUpdate(true);
     return false;
   }
 
@@ -865,10 +868,11 @@ bool CAddonInstallJob::DoWork()
       !addonMgr.GetAddon(m_addon->ID(), installedAddon, OnlyEnabled::CHOICE_YES))
   {
     CLog::Log(LOGERROR, "CAddonInstallJob[{}]: failed to reload addon", m_addon->ID());
-    recoverSkin();
+    finishSkinUpdate(true);
     return false;
   }
 
+  finishSkinUpdate(false);
   m_addon = std::move(installedAddon);
   g_localizeStrings.LoadAddonStrings(URIUtils::AddFileToFolder(m_addon->Path(), "resources/language/"),
       CServiceBroker::GetSettingsComponent()->GetSettings()->GetString(CSettings::SETTING_LOCALE_LANGUAGE), m_addon->ID());
