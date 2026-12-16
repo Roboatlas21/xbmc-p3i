@@ -15,6 +15,7 @@
 #include "PlayListPlayer.h"
 #include "ServiceBroker.h"
 #include "TextureCache.h"
+#include "addons/AddonInstaller.h"
 #include "addons/AddonManager.h"
 #include "addons/AddonVersion.h"
 #include "addons/Skin.h"
@@ -421,7 +422,18 @@ void CApplicationSkinHandling::ReloadSkin(bool confirm)
   if (!g_SkinInfo || m_bInitializing)
     return; // Don't allow reload before skin is loaded by system
 
-  std::string oldSkin = g_SkinInfo->ID();
+  const std::string oldSkin = g_SkinInfo->ID();
+  const std::shared_ptr<CSettings> settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  const std::string newSkin = settings->GetString(CSettings::SETTING_LOOKANDFEEL_SKIN);
+
+  // The installer temporarily unregisters the active skin while replacing its files.
+  // OnPostInstall will reload it once registered. A reload now would reset the skin to default.
+  if (newSkin == oldSkin && ADDON::CAddonInstaller::GetInstance().HasJob(newSkin) &&
+      !CServiceBroker::GetAddonMgr().GetAddonInfo(newSkin, ADDON::AddonType::SKIN))
+  {
+    CLog::LogF(LOGDEBUG, "Skipping reload of {} while the skin is being updated", newSkin);
+    return;
+  }
 
   CGUIMessage msg(GUI_MSG_LOAD_SKIN, -1,
                   CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow());
@@ -433,8 +445,6 @@ void CApplicationSkinHandling::ReloadSkin(bool confirm)
   // to python, hence the announcement.
   CServiceBroker::GetAnnouncementManager()->Announce(ANNOUNCEMENT::GUI, "OnSkinUnloading");
 
-  const std::shared_ptr<CSettings> settings = CServiceBroker::GetSettingsComponent()->GetSettings();
-  std::string newSkin = settings->GetString(CSettings::SETTING_LOOKANDFEEL_SKIN);
   if (LoadSkin(newSkin))
   {
     // We ask the running OnAction loops to stop after this call
