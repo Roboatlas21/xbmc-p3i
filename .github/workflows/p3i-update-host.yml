@@ -17,12 +17,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 8
+          fetch-depth: 10
       - name: Test exact update fix tree
         run: |
           cp -r .github/p3i-host "$RUNNER_TEMP/harness"
-          git checkout --detach 45217206a38798d127b66d9951cfdbebb6d7049d
-          test "$(git rev-parse HEAD^{tree})" = caef63b457a333998e5cbcce375bd15d71da5393
+          git checkout --detach a89a19523fb1df5af7a195c9abd1cdb3ce803f16
+          test "$(git rev-parse HEAD^{tree})" = 57016f62f9633bb5788bfdad934c7eb5a86323dc
           git diff --check 6eee0667d280f5d39e3c87b1c251159ee19c21de HEAD
           git diff --stat 6eee0667d280f5d39e3c87b1c251159ee19c21de HEAD
           git status --porcelain
@@ -64,8 +64,8 @@ jobs:
       - name: Test exact update fix tree
         run: |
           cp -r .github/p3i-host "$RUNNER_TEMP/harness"
-          git checkout --detach 45217206a38798d127b66d9951cfdbebb6d7049d
-          test "$(git rev-parse HEAD^{tree})" = caef63b457a333998e5cbcce375bd15d71da5393
+          git checkout --detach a89a19523fb1df5af7a195c9abd1cdb3ce803f16
+          test "$(git rev-parse HEAD^{tree})" = 57016f62f9633bb5788bfdad934c7eb5a86323dc
           git diff --check 6eee0667d280f5d39e3c87b1c251159ee19c21de HEAD
           git diff --stat 6eee0667d280f5d39e3c87b1c251159ee19c21de HEAD
           git status --porcelain
