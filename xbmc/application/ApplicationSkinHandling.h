@@ -32,7 +32,7 @@ public:
   void UnloadSkin();
 
   bool OnSettingChanged(const CSetting& setting);
-  void ReloadSkin(bool confirm = false);
+  void ReloadSkin(bool confirm = false, const std::string& failedUpdate = {});
 
   // called from GUIWindow::OnAction
   bool ShouldStopActionPropagation() const

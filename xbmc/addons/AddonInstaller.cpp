@@ -21,6 +21,8 @@
 #include "addons/RepositoryUpdater.h"
 #include "addons/addoninfo/AddonInfo.h"
 #include "addons/addoninfo/AddonType.h"
+#include "application/ApplicationComponents.h"
+#include "application/ApplicationSkinHandling.h"
 #include "dialogs/GUIDialogExtendedProgressBar.h"
 #include "events/AddonManagementEvent.h"
 #include "events/EventLog.h"
@@ -31,6 +33,7 @@
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h" // for callback
 #include "guilib/LocalizeStrings.h"
+#include "messaging/ApplicationMessenger.h"
 #include "messaging/helpers/DialogHelper.h"
 #include "messaging/helpers/DialogOKHelper.h"
 #include "settings/AdvancedSettings.h"
@@ -793,28 +796,56 @@ bool CAddonInstallJob::DoWork()
 
   m_currentType = CAddonInstallJob::TYPE_INSTALL;
 
-  // run any pre-install functions
+  // OnPreInstall unloads the active skin. Keep its installed version and origin in case
+  // the update fails before OnPostInstall can request a reload.
+  auto& addonMgr = CServiceBroker::GetAddonMgr();
+  AddonInfoPtr previousSkin;
+  if (m_addon->HasMainType(AddonType::SKIN) && m_addon->IsInUse())
+    previousSkin = addonMgr.GetAddonInfo(m_addon->ID(), AddonType::SKIN);
+
+  const auto recoverSkin = [&addonMgr, &previousSkin] {
+    if (!previousSkin)
+      return;
+
+    // LoadAddon checks the version on disk. If the old files are gone, let ReloadSkin
+    // use its normal fallback instead of leaving the window manager uninitialized.
+    const std::string& id = previousSkin->ID();
+    if (!addonMgr.LoadAddon(id, previousSkin->Origin(), previousSkin->Version()))
+      CLog::Log(LOGWARNING, "Could not restore {} after a failed skin update", id);
+
+    CServiceBroker::GetAppMessenger()->PostCallback([id] {
+      auto& components = CServiceBroker::GetAppComponents();
+      components.GetComponent<CApplicationSkinHandling>()->ReloadSkin(false, id);
+    });
+  };
+
   ADDON::OnPreInstall(m_addon);
 
-  if (!CServiceBroker::GetAddonMgr().UnloadAddon(m_addon->ID()))
+  if (!addonMgr.UnloadAddon(m_addon->ID()))
   {
     CLog::Log(LOGERROR, "CAddonInstallJob[{}]: failed to unload addon.", m_addon->ID());
+    recoverSkin();
     return false;
   }
 
   // perform install
   if (!Install(installFrom, m_repo))
-    return false;
-
-  // Load new installed and if succeeded replace defined m_addon here with new one
-  if (!CServiceBroker::GetAddonMgr().LoadAddon(m_addon->ID(), m_addon->Origin(),
-                                               m_addon->Version()) ||
-      !CServiceBroker::GetAddonMgr().GetAddon(m_addon->ID(), m_addon, OnlyEnabled::CHOICE_YES))
   {
-    CLog::Log(LOGERROR, "CAddonInstallJob[{}]: failed to reload addon", m_addon->ID());
+    recoverSkin();
     return false;
   }
 
+  // Keep the original job data until the new add-on is available.
+  AddonPtr installedAddon;
+  if (!addonMgr.LoadAddon(m_addon->ID(), m_addon->Origin(), m_addon->Version()) ||
+      !addonMgr.GetAddon(m_addon->ID(), installedAddon, OnlyEnabled::CHOICE_YES))
+  {
+    CLog::Log(LOGERROR, "CAddonInstallJob[{}]: failed to reload addon", m_addon->ID());
+    recoverSkin();
+    return false;
+  }
+
+  m_addon = std::move(installedAddon);
   g_localizeStrings.LoadAddonStrings(URIUtils::AddFileToFolder(m_addon->Path(), "resources/language/"),
       CServiceBroker::GetSettingsComponent()->GetSettings()->GetString(CSettings::SETTING_LOCALE_LANGUAGE), m_addon->ID());
 

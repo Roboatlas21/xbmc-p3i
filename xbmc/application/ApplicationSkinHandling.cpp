@@ -417,7 +417,7 @@ bool CApplicationSkinHandling::LoadCustomWindows()
   return true;
 }
 
-void CApplicationSkinHandling::ReloadSkin(bool confirm)
+void CApplicationSkinHandling::ReloadSkin(bool confirm, const std::string& failedUpdate)
 {
   if (!g_SkinInfo || m_bInitializing)
     return; // Don't allow reload before skin is loaded by system
@@ -426,9 +426,14 @@ void CApplicationSkinHandling::ReloadSkin(bool confirm)
   const std::shared_ptr<CSettings> settings = CServiceBroker::GetSettingsComponent()->GetSettings();
   const std::string newSkin = settings->GetString(CSettings::SETTING_LOOKANDFEEL_SKIN);
 
-  // The installer temporarily unregisters the active skin while replacing its files.
-  // OnPostInstall will reload it once registered. A reload now would reset the skin to default.
-  if (newSkin == oldSkin && ADDON::CAddonInstaller::GetInstance().HasJob(newSkin) &&
+  // A queued recovery must not override a subsequent skin change.
+  if (!failedUpdate.empty() && failedUpdate != newSkin)
+    return;
+
+  // Skip ordinary reloads while the installer replaces the active skin. Failure recovery
+  // can run before the job leaves the queue and must still allow the default fallback.
+  if (failedUpdate.empty() && newSkin == oldSkin &&
+      ADDON::CAddonInstaller::GetInstance().HasJob(newSkin) &&
       !CServiceBroker::GetAddonMgr().GetAddonInfo(newSkin, ADDON::AddonType::SKIN))
   {
     CLog::LogF(LOGDEBUG, "Skipping reload of {} while the skin is being updated", newSkin);
