@@ -95,7 +95,7 @@ case "${1:?select a fixture}" in
     # The existing test expects two exact revisions and a sibling Git repository.
     git init -q "$work/script.plexmod"
     git -C "$work/script.plexmod" remote add origin https://github.com/pannal/plex-for-kodi.git
-    for revision in 9d4076c7e07cefa2bb1d1979860f1f975a871ac7 39245fd4a318da7c691adec0e9640429794a6; do
+    for revision in 9d4076c7e07cefa2bb1d1979860f1f975a871ac7 39245fd4a318da7c691adec0e9641060429794a6; do
       git -C "$work/script.plexmod" fetch --no-tags --depth=1 origin "$revision"
       git -C "$work/script.plexmod" update-ref "refs/heads/fixture-${revision:0:8}" FETCH_HEAD
     done
