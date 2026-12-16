@@ -129,7 +129,7 @@ diff --git a/xbmc/application/ApplicationSkinHandling.cpp b/xbmc/application/App
 +#include "utils/AF3SettingsTrace.h"
  #include "video/dialogs/GUIDialogFullScreenInfo.h"
  
- using namespace KODI::MESSAGING;
+ #include <utility>
 @@ -117,6 +118,8 @@
  
    // The old skin's delayed save must not race the final save in UnloadSkin()
