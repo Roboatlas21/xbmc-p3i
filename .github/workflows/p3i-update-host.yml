@@ -1,0 +1,176 @@
+name: P3i skin update - host suite
+on:
+  push:
+    branches: [ci/skin-update-p3i-host-20261216]
+    paths: ['.github/workflows/p3i-update-host.yml', '.github/p3i-host/**']
+permissions:
+  contents: read
+jobs:
+  host-dependencies:
+    name: Reuse pinned host FFmpeg, libass and fixtures
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 8
+      - name: Test exact update fix tree
+        run: |
+          cp -r .github/p3i-host "$RUNNER_TEMP/harness"
+          git checkout --detach f53b47c16733124621c87a17fd42b612275d1812
+          test "$(git rev-parse HEAD^{tree})" = 637bd718d15d1293edc6e87db06706c86222e123
+          git diff --check 6eee0667d280f5d39e3c87b1c251159ee19c21de HEAD
+          git diff --stat 6eee0667d280f5d39e3c87b1c251159ee19c21de HEAD
+          git status --porcelain
+      - name: Reuse the same pinned host libraries and fixtures from run 49680584765
+        uses: actions/download-artifact@v4
+        with:
+          name: p3i-host-libs
+          run-id: 49680584765
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}
+      - name: Verify host package layout
+        run: |
+          tar -tzf "$RUNNER_TEMP/p3i-host-libs.tar.gz" > "$RUNNER_TEMP/manifest"
+          for item in ffmpeg/include/libavutil/avutil.h ass/include/ass/ass.h p3i-fixtures/bin/JsonSchemaBuilder; do
+            grep -Fx "$item" "$RUNNER_TEMP/manifest"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: p3i-host-libs
+          path: ${{ runner.temp }}/p3i-host-libs.tar.gz
+          retention-days: 2
+          if-no-files-found: error
+
+  regressions:
+    name: P3i regression shard ${{ matrix.shard }}
+    needs: host-dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Test exact update fix tree
+        run: |
+          cp -r .github/p3i-host "$RUNNER_TEMP/harness"
+          git checkout --detach f53b47c16733124621c87a17fd42b612275d1812
+          test "$(git rev-parse HEAD^{tree})" = 637bd718d15d1293edc6e87db06706c86222e123
+          git diff --check 6eee0667d280f5d39e3c87b1c251159ee19c21de HEAD
+          git diff --stat 6eee0667d280f5d39e3c87b1c251159ee19c21de HEAD
+          git status --porcelain
+      - name: Install host test tools and system libraries
+        run: bash "$RUNNER_TEMP/harness/install-host-packages.sh"
+      - uses: actions/download-artifact@v4
+        with:
+          name: p3i-host-libs
+          path: ${{ runner.temp }}
+      - name: Configure matching host headers and libraries
+        run: |
+          tar -xzf "$RUNNER_TEMP/p3i-host-libs.tar.gz" -C "$RUNNER_TEMP"
+          echo "FFMPEG_INCLUDE=$RUNNER_TEMP/ffmpeg/include" >> "$GITHUB_ENV"
+          fixtures="$RUNNER_TEMP/p3i-fixtures"
+          echo "FMT_INCLUDE_DIR=$fixtures/fmt/include" >> "$GITHUB_ENV"
+          echo "PM4K_ROOT=$(dirname "$GITHUB_WORKSPACE")/script.plexmod" >> "$GITHUB_ENV"
+          echo "FMT_INCLUDE=$fixtures/fmt/include" >> "$GITHUB_ENV"
+          echo "CE_FMT_INCLUDE=$fixtures/fmt/include" >> "$GITHUB_ENV"
+          echo "P3I_KERNEL_ROOT=$fixtures/kernel" >> "$GITHUB_ENV"
+          echo "P3I_FFMPEG_SOURCE=$fixtures/ffmpeg-source" >> "$GITHUB_ENV"
+          echo "P3I_BLURAY_INCLUDE=$fixtures/bluray/include" >> "$GITHUB_ENV"
+          echo "JSON_SCHEMA_BUILDER=$fixtures/bin/JsonSchemaBuilder" >> "$GITHUB_ENV"
+          if [ -d "$fixtures/script.plexmod/.git" ]; then
+            mv "$fixtures/script.plexmod" "$(dirname "$GITHUB_WORKSPACE")/script.plexmod"
+          fi
+          echo "ASS_INCLUDE=$RUNNER_TEMP/ass/include" >> "$GITHUB_ENV"
+          echo "ASS_LIBRARY=$RUNNER_TEMP/ass/lib/libass.so" >> "$GITHUB_ENV"
+          echo "CPATH=$RUNNER_TEMP/ffmpeg/include:$RUNNER_TEMP/ass/include" >> "$GITHUB_ENV"
+          echo "LIBRARY_PATH=$RUNNER_TEMP/ffmpeg/lib:$RUNNER_TEMP/ass/lib" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/ffmpeg/lib:$RUNNER_TEMP/ass/lib" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=$RUNNER_TEMP/ffmpeg/lib/pkgconfig:$RUNNER_TEMP/ass/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "AVUTIL_LIBRARY=$(basename "$(readlink -f "$RUNNER_TEMP/ffmpeg/lib/libavutil.so")" | cut -d. -f1-3)" >> "$GITHUB_ENV"
+          printf '%s\n' "$RUNNER_TEMP/ffmpeg/lib" "$RUNNER_TEMP/ass/lib" | sudo tee /etc/ld.so.conf.d/00-p3i-ci.conf
+          sudo ldconfig
+      - name: Run Pannal host tests
+        run: python3 "$RUNNER_TEMP/harness/run.py" "${{ matrix.shard }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p3i-regression-${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/p3i-results/summary.json
+            ${{ runner.temp }}/p3i-results/*/test.log
+          retention-days: 7
+          if-no-files-found: warn
+
+  baseline:
+    name: Compare failed or blocked tests against unmodified dev
+    needs: [host-dependencies, regressions]
+    if: ${{ !cancelled() && needs.regressions.result == 'failure' && needs.host-dependencies.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Test unmodified dev
+        run: |
+          cp -r .github/p3i-host "$RUNNER_TEMP/harness"
+          git checkout --detach 6eee0667d280f5d39e3c87b1c251159ee19c21de
+          git status --porcelain
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: p3i-regression-*
+          path: ${{ runner.temp }}/prior
+      - name: Install host test tools and system libraries
+        run: bash "$RUNNER_TEMP/harness/install-host-packages.sh"
+      - uses: actions/download-artifact@v4
+        with:
+          name: p3i-host-libs
+          path: ${{ runner.temp }}
+      - name: Configure matching host headers and libraries
+        run: |
+          tar -xzf "$RUNNER_TEMP/p3i-host-libs.tar.gz" -C "$RUNNER_TEMP"
+          echo "FFMPEG_INCLUDE=$RUNNER_TEMP/ffmpeg/include" >> "$GITHUB_ENV"
+          fixtures="$RUNNER_TEMP/p3i-fixtures"
+          echo "FMT_INCLUDE_DIR=$fixtures/fmt/include" >> "$GITHUB_ENV"
+          echo "PM4K_ROOT=$(dirname "$GITHUB_WORKSPACE")/script.plexmod" >> "$GITHUB_ENV"
+          echo "FMT_INCLUDE=$fixtures/fmt/include" >> "$GITHUB_ENV"
+          echo "CE_FMT_INCLUDE=$fixtures/fmt/include" >> "$GITHUB_ENV"
+          echo "P3I_KERNEL_ROOT=$fixtures/kernel" >> "$GITHUB_ENV"
+          echo "P3I_FFMPEG_SOURCE=$fixtures/ffmpeg-source" >> "$GITHUB_ENV"
+          echo "P3I_BLURAY_INCLUDE=$fixtures/bluray/include" >> "$GITHUB_ENV"
+          echo "JSON_SCHEMA_BUILDER=$fixtures/bin/JsonSchemaBuilder" >> "$GITHUB_ENV"
+          if [ -d "$fixtures/script.plexmod/.git" ]; then
+            mv "$fixtures/script.plexmod" "$(dirname "$GITHUB_WORKSPACE")/script.plexmod"
+          fi
+          echo "ASS_INCLUDE=$RUNNER_TEMP/ass/include" >> "$GITHUB_ENV"
+          echo "ASS_LIBRARY=$RUNNER_TEMP/ass/lib/libass.so" >> "$GITHUB_ENV"
+          echo "CPATH=$RUNNER_TEMP/ffmpeg/include:$RUNNER_TEMP/ass/include" >> "$GITHUB_ENV"
+          echo "LIBRARY_PATH=$RUNNER_TEMP/ffmpeg/lib:$RUNNER_TEMP/ass/lib" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/ffmpeg/lib:$RUNNER_TEMP/ass/lib" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=$RUNNER_TEMP/ffmpeg/lib/pkgconfig:$RUNNER_TEMP/ass/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "AVUTIL_LIBRARY=$(basename "$(readlink -f "$RUNNER_TEMP/ffmpeg/lib/libavutil.so")" | cut -d. -f1-3)" >> "$GITHUB_ENV"
+          printf '%s\n' "$RUNNER_TEMP/ffmpeg/lib" "$RUNNER_TEMP/ass/lib" | sudo tee /etc/ld.so.conf.d/00-p3i-ci.conf
+          sudo ldconfig
+      - name: Run Pannal host tests
+        run: python3 "$RUNNER_TEMP/harness/run.py" baseline
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p3i-baseline
+          path: |
+            ${{ runner.temp }}/p3i-results/summary.json
+            ${{ runner.temp }}/p3i-results/*/test.log
+          retention-days: 7
+          if-no-files-found: warn
