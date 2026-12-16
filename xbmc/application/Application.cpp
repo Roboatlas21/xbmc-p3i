@@ -2482,6 +2482,8 @@ bool CApplication::Stop(int exitCode)
     // Add this here to keep the same ordering behaviour for now
     // Needs cleaning up
     CServiceBroker::GetAppMessenger()->Stop();
+    // Wake workers waiting for GUI messages before CancelJobs waits for them.
+    CServiceBroker::GetAppMessenger()->Cleanup();
     m_AppFocused = false;
     m_ExitCode = watchdogExitCode == EXITCODE_QUIT ? exitCode : watchdogExitCode;
     CLog::Log(LOGINFO, "Stopping all");
@@ -2496,8 +2498,6 @@ bool CApplication::Stop(int exitCode)
 
     if (CVideoLibraryQueue::GetInstance().IsRunning())
       CVideoLibraryQueue::GetInstance().CancelAllJobs();
-
-    CServiceBroker::GetAppMessenger()->Cleanup();
 
     m_ServiceManager->GetNetwork().NetworkMessage(CNetworkBase::SERVICES_DOWN, 0);
 
