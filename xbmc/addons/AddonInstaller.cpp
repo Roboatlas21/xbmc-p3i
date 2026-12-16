@@ -19,6 +19,7 @@
 #include "addons/AddonRepos.h"
 #include "addons/Repository.h"
 #include "addons/RepositoryUpdater.h"
+#include "addons/Skin.h"
 #include "addons/addoninfo/AddonInfo.h"
 #include "addons/addoninfo/AddonType.h"
 #include "application/ApplicationComponents.h"
@@ -798,17 +799,29 @@ bool CAddonInstallJob::DoWork()
 
   m_currentType = CAddonInstallJob::TYPE_INSTALL;
 
-  // OnPreInstall unloads the active skin. Keep its installed version and origin in case
-  // the update fails before OnPostInstall can request a reload.
+  ADDON::OnPreInstall(m_addon);
+
   auto& addonMgr = CServiceBroker::GetAddonMgr();
   static std::atomic<uint64_t> latestSkinUpdate{0};
   uint64_t updateId{0};
   AddonInfoPtr previousSkin;
-  if (m_addon->HasMainType(AddonType::SKIN) && m_addon->IsInUse())
+  // During startup migration the GUI thread is waiting for the installer and
+  // hasn't loaded a skin yet. It cannot service a synchronous callback.
+  if (m_addon->HasMainType(AddonType::SKIN) && CServiceBroker::IsServiceManagerUp())
   {
-    // Only supersede a pending recovery once the retry is ready to unload the skin.
-    updateId = ++latestSkinUpdate;
-    previousSkin = addonMgr.GetAddonInfo(m_addon->ID(), AddonType::SKIN);
+    // Check the selection and arm recovery together on the GUI thread. The user
+    // can switch skins while the installer is waiting for the unload.
+    CServiceBroker::GetAppMessenger()->SendCallback([this, &updateId] {
+      if (!g_SkinInfo || !m_addon->IsInUse())
+        return;
+
+      auto& components = CServiceBroker::GetAppComponents();
+      updateId = ++latestSkinUpdate;
+      components.GetComponent<CApplicationSkinHandling>()->UnloadSkin();
+    });
+
+    if (updateId != 0)
+      previousSkin = addonMgr.GetAddonInfo(m_addon->ID(), AddonType::SKIN);
   }
 
   const auto recoverSkin = [this, &addonMgr, &previousSkin, updateId] {
@@ -831,8 +844,6 @@ bool CAddonInstallJob::DoWork()
       components.GetComponent<CApplicationSkinHandling>()->ReloadSkin(false, id);
     });
   };
-
-  ADDON::OnPreInstall(m_addon);
 
   if (!addonMgr.UnloadAddon(m_addon->ID()))
   {
