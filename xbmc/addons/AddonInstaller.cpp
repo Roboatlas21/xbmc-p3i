@@ -48,6 +48,8 @@
 #include "utils/XTimeUtils.h"
 #include "utils/log.h"
 
+#include <atomic>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -799,21 +801,32 @@ bool CAddonInstallJob::DoWork()
   // OnPreInstall unloads the active skin. Keep its installed version and origin in case
   // the update fails before OnPostInstall can request a reload.
   auto& addonMgr = CServiceBroker::GetAddonMgr();
+  static std::atomic<uint64_t> latestSkinUpdate{0};
+  uint64_t updateId{0};
   AddonInfoPtr previousSkin;
   if (m_addon->HasMainType(AddonType::SKIN) && m_addon->IsInUse())
+  {
+    // Only supersede a pending recovery once the retry is ready to unload the skin.
+    updateId = ++latestSkinUpdate;
     previousSkin = addonMgr.GetAddonInfo(m_addon->ID(), AddonType::SKIN);
+  }
 
-  const auto recoverSkin = [&addonMgr, &previousSkin] {
-    if (!previousSkin)
+  const auto recoverSkin = [this, &addonMgr, &previousSkin, updateId] {
+    if (updateId == 0 || updateId != latestSkinUpdate)
       return;
 
     // LoadAddon checks the version on disk. If the old files are gone, let ReloadSkin
     // use its normal fallback instead of leaving the window manager uninitialized.
-    const std::string& id = previousSkin->ID();
-    if (!addonMgr.LoadAddon(id, previousSkin->Origin(), previousSkin->Version()))
+    const std::string& id = m_addon->ID();
+    if (!previousSkin || !addonMgr.LoadAddon(id, previousSkin->Origin(), previousSkin->Version()))
       CLog::Log(LOGWARNING, "Could not restore {} after a failed skin update", id);
 
-    CServiceBroker::GetAppMessenger()->PostCallback([id] {
+    CServiceBroker::GetAppMessenger()->PostCallback([id, updateId] {
+      // A retry can unload the same skin before this callback reaches the GUI thread.
+      // Only the latest attempt may bypass the normal reload guard.
+      if (updateId != latestSkinUpdate)
+        return;
+
       auto& components = CServiceBroker::GetAppComponents();
       components.GetComponent<CApplicationSkinHandling>()->ReloadSkin(false, id);
     });
