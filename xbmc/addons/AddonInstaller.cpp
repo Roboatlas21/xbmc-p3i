@@ -40,6 +40,7 @@
 #include "settings/AdvancedSettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
+#include "settings/lib/Setting.h"
 #include "utils/FileOperationJob.h"
 #include "utils/FileUtils.h"
 #include "utils/JobManager.h"
@@ -66,6 +67,33 @@ using KODI::UTILITY::TypedDigest;
 
 namespace
 {
+bool RestoreBundledDefaultSkin(CAddonMgr& addonMgr, const std::string& id)
+{
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  const auto skin = std::static_pointer_cast<const CSettingString>(
+      settings->GetSetting(CSettings::SETTING_LOOKANDFEEL_SKIN));
+  if (!skin || skin->GetDefault() != id)
+    return false;
+
+  // LoadAddon also scans the home directory. Never give an unexpected user
+  // copy the system origin, even if its version matches the bundled skin.
+  if (CFile::Exists("special://home/addons/" + id + "/addon.xml"))
+    return false;
+
+  // A failed rename can leave only the older system copy. ReloadSkin cannot
+  // fall back to the default when the default itself is no longer registered.
+  for (const auto* root : {"special://xbmc/addons/", "special://xbmcbin/addons/"})
+  {
+    const std::string path = root + id;
+    AddonPtr bundled;
+    if (CFile::Exists(path + "/addon.xml") && addonMgr.LoadAddonDescription(path, bundled) &&
+        bundled->ID() == id && bundled->HasMainType(AddonType::SKIN) &&
+        addonMgr.LoadAddon(id, ORIGIN_SYSTEM, bundled->Version()))
+      return true;
+  }
+  return false;
+}
+
 class CAddonInstallJob : public CFileOperationJob
 {
 public:
@@ -829,12 +857,12 @@ bool CAddonInstallJob::DoWork()
     if (updateId == 0 || updateId != latestSkinUpdate)
       return;
 
-    // LoadAddon checks the version on disk. If the old files are gone, let ReloadSkin
-    // use its normal fallback instead of leaving the window manager uninitialized.
     if (failed && callbackCompleted)
     {
       const std::string& id = m_addon->ID();
-      if (!previousSkin || !addonMgr.LoadAddon(id, previousSkin->Origin(), previousSkin->Version()))
+      const bool restored = previousSkin &&
+                            addonMgr.LoadAddon(id, previousSkin->Origin(), previousSkin->Version());
+      if (!restored && !RestoreBundledDefaultSkin(addonMgr, id))
         CLog::Log(LOGWARNING, "Could not restore {} after a failed skin update", id);
     }
 
