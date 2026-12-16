@@ -15,6 +15,7 @@ conf={
   'bd-menu-navigation':['--libbluray-include',f/'bluray/include'],
   'cec-tv-volume':['--cec-include','/usr/include/libcec'],
   'detector-rpc':['--dependency-include',f/'fmt/include','--dependency-include','/usr/include','--schema-builder',f/'bin/JsonSchemaBuilder'],
+  'libass-owned-output':ass,
   'subtitle-pixel-edges':ass, 'subtitle-placement-estimate':ass, 'subtitle-text-integration':ass,
   'subtitle-percentage-format':['--fmt-include',f/'fmt/include'],
   'detected-border-infolabels':['--fmt-include',f/'fmt/include'],
