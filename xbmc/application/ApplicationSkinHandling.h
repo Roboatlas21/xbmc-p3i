@@ -13,7 +13,6 @@
 #include <atomic>
 #include <map>
 #include <memory>
-#include <optional>
 #include <string>
 
 class CApplication;
@@ -68,7 +67,8 @@ protected:
   bool m_saveSkinOnUnloading = true;
   std::map<std::string, std::shared_ptr<std::atomic_bool>> m_updatingSkins;
   bool m_updateUnloadAnnounced{false};
-  std::optional<bool> m_pendingReloadConfirm;
+  bool m_pendingReload{false};
+  std::string m_skinToConfirm;
   bool m_confirmSkinChange = true;
   bool m_ignoreSkinSettingChanges = false;
   IMsgTargetCallback* m_msgCb;

@@ -396,7 +396,7 @@ public:
   void PostMsg(uint32_t messageId, int param1, int param2, void* payload, std::string strParam, std::vector<std::string> params);
 
   /*!
-   * \brief Called from any thread to dispatch messages
+   * \brief Called on the application thread to dispatch messages and synchronous GUI callbacks.
    */
   void ProcessMessages();
 

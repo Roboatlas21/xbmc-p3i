@@ -455,7 +455,13 @@ void CApplicationSkinHandling::ReloadSkin(bool confirm)
   const std::string oldSkin = g_SkinInfo->ID();
   const std::shared_ptr<CSettings> settings = CServiceBroker::GetSettingsComponent()->GetSettings();
   const std::string newSkin = settings->GetString(CSettings::SETTING_LOOKANDFEEL_SKIN);
-  m_pendingReloadConfirm.reset();
+  m_pendingReload = false;
+
+  // An update finishes with a plain ReloadSkin, even for a user-selected skin.
+  if (confirm)
+    m_skinToConfirm = newSkin;
+  else if (m_skinToConfirm != newSkin)
+    m_skinToConfirm.clear();
 
   // The old add-on can still be registered when the GUI finishes unloading it.
   if (m_updatingSkins.count(newSkin) != 0)
@@ -468,9 +474,12 @@ void CApplicationSkinHandling::ReloadSkin(bool confirm)
   // Let ProcessSkin handle the last request once the callback has returned.
   if (CServiceBroker::GetAppMessenger()->IsInSynchronousCallback())
   {
-    m_pendingReloadConfirm = confirm;
+    m_pendingReload = true;
     return;
   }
+
+  confirm = !m_skinToConfirm.empty();
+  m_skinToConfirm.clear();
 
   CGUIMessage msg(GUI_MSG_LOAD_SKIN, -1,
                   CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow());
@@ -632,8 +641,8 @@ bool CApplicationSkinHandling::OnSettingChanged(const CSetting& setting)
 
 void CApplicationSkinHandling::ProcessSkin()
 {
-  if (m_pendingReloadConfirm)
-    ReloadSkin(*m_pendingReloadConfirm);
+  if (m_pendingReload)
+    ReloadSkin();
 
   if (g_SkinInfo != nullptr)
     g_SkinInfo->ProcessTimers();
