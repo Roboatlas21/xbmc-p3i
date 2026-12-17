@@ -129,7 +129,7 @@ diff --git a/xbmc/application/ApplicationSkinHandling.cpp b/xbmc/application/App
 +#include "utils/AF3SettingsTrace.h"
  #include "video/dialogs/GUIDialogFullScreenInfo.h"
  
- #include <utility>
+ using namespace KODI::MESSAGING;
 @@ -235,6 +236,8 @@
      {
        CLog::Log(LOGWARNING, "Skin load left no valid active window; activating Home");

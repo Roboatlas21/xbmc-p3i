@@ -189,19 +189,19 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Roboatlas21/xbmc-p3i
-          ref: 8f281c1d1b558dc007e3738096273d6070d2e91f
+          ref: 28b5c0966410911a0ba0a08a81f1bb53e1f2317b
           path: update-fix
-          fetch-depth: 5
+          fetch-depth: 10
           persist-credentials: false
 
       - name: Apply the skin update fix to the installed AF3 source
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C update-fix rev-parse HEAD)" = "8f281c1d1b558dc007e3738096273d6070d2e91f"
-          test "$(git -C update-fix rev-parse HEAD~4)" = "6eee0667d280f5d39e3c87b1c251159ee19c21de"
-          git -C update-fix diff --full-index HEAD~4 HEAD > "$RUNNER_TEMP/skin-update.patch"
-          echo "887abdbe1fd8ab0037eaab16d5e29c9c562c512149cbb33f37fe6ddb99a1c025  $RUNNER_TEMP/skin-update.patch" | sha256sum -c -
+          test "$(git -C update-fix rev-parse HEAD)" = "28b5c0966410911a0ba0a08a81f1bb53e1f2317b"
+          test "$(git -C update-fix rev-parse HEAD~9)" = "6eee0667d280f5d39e3c87b1c251159ee19c21de"
+          git -C update-fix diff --full-index HEAD~9 HEAD > "$RUNNER_TEMP/skin-update.patch"
+          echo "2391b4f2b336d56731f817238d2339e2c65c45ad154f0e0281fe5217cb5ad385  $RUNNER_TEMP/skin-update.patch" | sha256sum -c -
           cd CoreELEC/sources/kodi/xbmc-local
           git apply --index --whitespace=error "$RUNNER_TEMP/skin-update.patch"
           git diff --cached --check
@@ -213,7 +213,7 @@ jobs:
         run: |
           set -euo pipefail
           patch="$GITHUB_WORKSPACE/workflow/.github/diagnostics/af3-combined.patch"
-          echo "ef95e0367f51604d5e5d508c34d5bf49ebd5d81a5e861536a4d886192154a10f  $patch" | sha256sum -c -
+          echo "5ca14816c743af692b81154aa005d2e0dbec7c9a3e2fca0f9e0ade8e11098a0a  $patch" | sha256sum -c -
           cd CoreELEC/sources/kodi/xbmc-local
           git apply --index --whitespace=error "$patch"
           git diff --cached --check
@@ -318,11 +318,11 @@ jobs:
             echo "KodiBase=22eadf9331b2f4eb75e83024f77617de45bc74e5"
             echo "KodiPatched=0f30fab24455e2952dc0bde32bd9d767fc8c322f"
             echo "KodiBranch=test/t5a-dev-20261213-af3"
-            echo "UpdateFix=8f281c1d1b558dc007e3738096273d6070d2e91f"
-            echo "UpdatePatch=887abdbe1fd8ab0037eaab16d5e29c9c562c512149cbb33f37fe6ddb99a1c025"
+            echo "UpdateFix=28b5c0966410911a0ba0a08a81f1bb53e1f2317b"
+            echo "UpdatePatch=2391b4f2b336d56731f817238d2339e2c65c45ad154f0e0281fe5217cb5ad385"
             echo "RaceFix=d321dca66bd83791bc11ac30e13ea4b0b867c16b"
             echo "RacePatch=0a8b716b25585ba04619e4527cc74178cfd35b8fad36aa293dacac88bbbfe2a3"
-            echo "TracePatch=ef95e0367f51604d5e5d508c34d5bf49ebd5d81a5e861536a4d886192154a10f"
+            echo "TracePatch=5ca14816c743af692b81154aa005d2e0dbec7c9a3e2fca0f9e0ade8e11098a0a"
             echo "TraceSource=$(git -C CoreELEC/sources/kodi/xbmc-local rev-parse HEAD)"
             echo "Target=PROJECT=Amlogic-ce DEVICE=Amlogic-ng ARCH=arm"
             echo "sha256=$(sha256sum artifact/kodi.bin | awk '{print $1}')"
