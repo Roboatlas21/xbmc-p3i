@@ -130,16 +130,7 @@ diff --git a/xbmc/application/ApplicationSkinHandling.cpp b/xbmc/application/App
  #include "video/dialogs/GUIDialogFullScreenInfo.h"
  
  #include <utility>
-@@ -117,6 +118,8 @@
- 
-   // The old skin's delayed save must not race the final save in UnloadSkin()
-   // or the new skin reading the same file. Keep the profile switch save policy.
-+  if (g_SkinInfo && g_SkinInfo->ID() == "skin.arctic.fuse.3")
-+    AF3Trace::BeginUnload();
-   if (g_SkinInfo)
-     g_SkinInfo->StopSettingsTimer();
- 
-@@ -237,6 +240,8 @@
+@@ -235,6 +236,8 @@
      {
        CLog::Log(LOGWARNING, "Skin load left no valid active window; activating Home");
        windowManager.ActivateWindow(WINDOW_HOME);
@@ -148,6 +139,15 @@ diff --git a/xbmc/application/ApplicationSkinHandling.cpp b/xbmc/application/App
      }
    }
  
+@@ -267,6 +270,8 @@
+ {
+   if (g_SkinInfo)
+   {
++    if (g_SkinInfo->ID() == "skin.arctic.fuse.3")
++      AF3Trace::BeginUnload();
+     // Updates unload the skin before LoadSkin() runs. Wait for delayed saves here
+     // so they cannot race the final save after the windows close.
+     // At shutdown Cleanup() still needs to flush changes made by exiting scripts.
 @@ -291,7 +296,16 @@
  
    // after the windows' onunload actions, which may change skin settings
