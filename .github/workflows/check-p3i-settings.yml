@@ -1,0 +1,42 @@
+name: P3i skin settings - skin reload
+on:
+  push:
+    branches: [ci/skin-settings-update-d321dca6]
+    paths: ['.github/workflows/check-p3i-settings.yml']
+permissions:
+  contents: read
+jobs:
+  skin:
+    name: Skin reload on ${{ matrix.version }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: dev
+            revision: 43f2be41104b3e20086816efc5175a5d52f8694c
+          - version: settings
+            revision: d321dca66bd83791bc11ac30e13ea4b0b867c16b
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.revision }}
+          persist-credentials: false
+      - name: Confirm revision
+        run: |
+          test "$(git rev-parse HEAD)" = "${{ matrix.revision }}"
+          git log -1 --oneline
+          g++ --version
+      - name: Run P3i skin reload test with negative controls
+        run: |
+          python3 tools/run-p3i-tests.py --only aml-skin-reload --strict --config <(echo '{"aml-skin-reload":["--negative-controls"]}') --output "$RUNNER_TEMP/results"
+      - name: Show skin reload results
+        if: always()
+        run: cat "$RUNNER_TEMP/results/aml-skin-reload/test.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: skin-${{ matrix.version }}
+          path: ${{ runner.temp }}/results
+          retention-days: 7
