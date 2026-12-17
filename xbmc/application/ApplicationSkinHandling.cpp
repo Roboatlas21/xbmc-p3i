@@ -424,7 +424,11 @@ void CApplicationSkinHandling::BeginSkinUpdate(const std::string& id,
   if (previous)
     *previous = true;
   previous = superseded;
-  UnloadSkin();
+
+  // During video playback only LoadSkin can safely tear down the GUI after retiring the renderer.
+  const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  if (!player || !player->IsPlayingVideo())
+    UnloadSkin();
 }
 
 void CApplicationSkinHandling::EndSkinUpdate(const std::string& id, bool failed)
