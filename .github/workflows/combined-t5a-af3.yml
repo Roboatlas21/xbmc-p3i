@@ -307,7 +307,7 @@ jobs:
           for marker in af3-settings-trace TIMER_FIRE TRUNCATE_NO_WRITE LOAD_BYTES PARSE_XML SAVE_RESULT UNLOAD_SAVE_BEGIN GATE_READER_FINISHED GATE_WRITER_HELD CLOSE_BEGIN CLOSE_END GATE_NO_LATE_WRITER GATE_AWAIT_ACTIVE; do
             grep -aFq "$marker" artifact/kodi.bin || { echo "Missing trace marker $marker"; exit 1; }
           done
-          grep -aFq 'Could not restore bundled default skin {}' artifact/kodi.bin
+          grep -aFq 'Could not restore {} after a failed skin update' artifact/kodi.bin
           grep -aFq 'Skipping reload of {} while the skin is being updated' artifact/kodi.bin
           readelf -h -l -d --version-info artifact/kodi.bin > artifact/runtime-elf.txt
           grep -F "/lib/ld-linux-armhf.so.3" artifact/runtime-elf.txt
