@@ -428,7 +428,12 @@ void CApplicationSkinHandling::BeginSkinUpdate(const std::string& id,
   // During video playback only LoadSkin can safely tear down the GUI after retiring the renderer.
   const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
   if (!player || !player->IsPlayingVideo())
+  {
+    if (!m_updateUnloadAnnounced)
+      CServiceBroker::GetAnnouncementManager()->Announce(ANNOUNCEMENT::GUI, "OnSkinUnloading");
+    m_updateUnloadAnnounced = true;
     UnloadSkin();
+  }
 }
 
 void CApplicationSkinHandling::EndSkinUpdate(const std::string& id, bool failed)
@@ -467,7 +472,9 @@ void CApplicationSkinHandling::ReloadSkin(bool confirm)
   // skin is about to be torn down, so they can stop their UI loops before the window
   // manager DeInitialize()s their windows underneath them. There is no GUI_MSG path
   // to python, hence the announcement.
-  CServiceBroker::GetAnnouncementManager()->Announce(ANNOUNCEMENT::GUI, "OnSkinUnloading");
+  if (!m_updateUnloadAnnounced)
+    CServiceBroker::GetAnnouncementManager()->Announce(ANNOUNCEMENT::GUI, "OnSkinUnloading");
+  m_updateUnloadAnnounced = false;
 
   if (LoadSkin(newSkin))
   {

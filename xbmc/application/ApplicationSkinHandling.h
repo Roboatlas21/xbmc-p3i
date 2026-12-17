@@ -66,6 +66,7 @@ protected:
 
   bool m_saveSkinOnUnloading = true;
   std::map<std::string, std::shared_ptr<std::atomic_bool>> m_updatingSkins;
+  bool m_updateUnloadAnnounced{false};
   bool m_confirmSkinChange = true;
   bool m_ignoreSkinSettingChanges = false;
   IMsgTargetCallback* m_msgCb;
