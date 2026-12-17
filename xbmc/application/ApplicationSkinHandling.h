@@ -10,6 +10,9 @@
 
 #include "application/IApplicationComponent.h"
 
+#include <atomic>
+#include <map>
+#include <memory>
 #include <string>
 
 class CApplication;
@@ -30,8 +33,8 @@ public:
                            bool& bInitializing);
 
   void UnloadSkin();
-  void BeginSkinUpdate(const std::string& id);
-  void EndSkinUpdate(bool failed);
+  void BeginSkinUpdate(const std::string& id, const std::shared_ptr<std::atomic_bool>& superseded);
+  void EndSkinUpdate(const std::string& id, bool failed);
 
   bool OnSettingChanged(const CSetting& setting);
   void ReloadSkin(bool confirm = false);
@@ -62,7 +65,7 @@ protected:
   void ProcessSkin() const;
 
   bool m_saveSkinOnUnloading = true;
-  std::string m_updatingSkin;
+  std::map<std::string, std::shared_ptr<std::atomic_bool>> m_updatingSkins;
   bool m_confirmSkinChange = true;
   bool m_ignoreSkinSettingChanges = false;
   IMsgTargetCallback* m_msgCb;

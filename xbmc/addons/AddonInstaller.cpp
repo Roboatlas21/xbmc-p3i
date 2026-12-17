@@ -1016,8 +1016,7 @@ bool CAddonInstallJob::DoFileOperation(FileAction action, CFileItemList &items, 
 
 AddonPtr CAddonInstallJob::InstallSkin(const std::string& installFrom)
 {
-  static std::atomic<uint64_t> latestUpdate{0};
-  uint64_t updateId{0};
+  std::shared_ptr<std::atomic_bool> superseded;
   std::shared_ptr<CApplicationSkinHandling> skin;
   const auto id = m_addon->ID();
   auto& addonMgr = CServiceBroker::GetAddonMgr();
@@ -1029,23 +1028,23 @@ AddonPtr CAddonInstallJob::InstallSkin(const std::string& installFrom)
       return;
 
     skin = CServiceBroker::GetAppComponents().GetComponent<CApplicationSkinHandling>();
-    updateId = ++latestUpdate;
-    skin->BeginSkinUpdate(id);
+    superseded = std::make_shared<std::atomic_bool>(false);
+    skin->BeginSkinUpdate(id, superseded);
   });
 
   // If unloading threw, the original registration is intact. Only the GUI needs recovery.
   const auto previous = ready && skin ? addonMgr.GetAddonInfo(id, AddonType::SKIN) : nullptr;
   auto installed = ready ? InstallAndRegister(installFrom) : nullptr;
-  if (!skin || updateId != latestUpdate)
+  if (!superseded || *superseded)
     return installed;
 
   if (ready && !installed && !addonMgr.RestoreSkin(id, previous))
     CLog::Log(LOGWARNING, "Could not restore {} after a failed skin update", id);
 
   // A retry may start before the GUI processes this completion.
-  messenger->PostCallback([skin, updateId, failed = !installed] {
-    if (updateId == latestUpdate)
-      skin->EndSkinUpdate(failed);
+  messenger->PostCallback([skin, id, superseded, failed = !installed] {
+    if (!*superseded)
+      skin->EndSkinUpdate(id, failed);
   });
   return installed;
 }

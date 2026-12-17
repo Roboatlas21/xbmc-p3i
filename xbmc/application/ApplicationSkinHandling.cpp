@@ -47,8 +47,6 @@
 #include "utils/log.h"
 #include "video/dialogs/GUIDialogFullScreenInfo.h"
 
-#include <utility>
-
 using namespace KODI::MESSAGING;
 
 CApplicationSkinHandling::CApplicationSkinHandling(IMsgTargetCallback* msgCb,
@@ -418,15 +416,20 @@ bool CApplicationSkinHandling::LoadCustomWindows()
   return true;
 }
 
-void CApplicationSkinHandling::BeginSkinUpdate(const std::string& id)
+void CApplicationSkinHandling::BeginSkinUpdate(const std::string& id,
+                                               const std::shared_ptr<std::atomic_bool>& superseded)
 {
-  m_updatingSkin = id;
+  // Only a retry of this skin supersedes its worker and queued GUI completion.
+  auto& previous = m_updatingSkins[id];
+  if (previous)
+    *previous = true;
+  previous = superseded;
   UnloadSkin();
 }
 
-void CApplicationSkinHandling::EndSkinUpdate(bool failed)
+void CApplicationSkinHandling::EndSkinUpdate(const std::string& id, bool failed)
 {
-  const auto id = std::exchange(m_updatingSkin, {});
+  m_updatingSkins.erase(id);
   // Successful installs request their own reload from OnPostInstall.
   if (!failed)
     return;
@@ -446,7 +449,7 @@ void CApplicationSkinHandling::ReloadSkin(bool confirm)
   const std::string newSkin = settings->GetString(CSettings::SETTING_LOOKANDFEEL_SKIN);
 
   // The old add-on can still be registered when the GUI finishes unloading it.
-  if (!m_updatingSkin.empty() && newSkin == m_updatingSkin)
+  if (m_updatingSkins.count(newSkin) != 0)
   {
     CLog::LogF(LOGDEBUG, "Skipping reload of {} while the skin is being updated", newSkin);
     return;
