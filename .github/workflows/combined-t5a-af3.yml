@@ -189,19 +189,19 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Roboatlas21/xbmc-p3i
-          ref: 28b5c0966410911a0ba0a08a81f1bb53e1f2317b
+          ref: df7124b434cd7ed11ba23f6d3d167ae68605f189
           path: update-fix
-          fetch-depth: 10
+          fetch-depth: 14
           persist-credentials: false
 
       - name: Apply the skin update fix to the installed AF3 source
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C update-fix rev-parse HEAD)" = "28b5c0966410911a0ba0a08a81f1bb53e1f2317b"
-          test "$(git -C update-fix rev-parse HEAD~9)" = "6eee0667d280f5d39e3c87b1c251159ee19c21de"
-          git -C update-fix diff --full-index HEAD~9 HEAD > "$RUNNER_TEMP/skin-update.patch"
-          echo "2391b4f2b336d56731f817238d2339e2c65c45ad154f0e0281fe5217cb5ad385  $RUNNER_TEMP/skin-update.patch" | sha256sum -c -
+          test "$(git -C update-fix rev-parse HEAD)" = "df7124b434cd7ed11ba23f6d3d167ae68605f189"
+          test "$(git -C update-fix rev-parse HEAD~13)" = "6eee0667d280f5d39e3c87b1c251159ee19c21de"
+          git -C update-fix diff --full-index HEAD~13 HEAD > "$RUNNER_TEMP/skin-update.patch"
+          echo "11a63a0092390cd43be600fcb2ebf821b5af6b6fc561ddf7efe39697e564e8b9  $RUNNER_TEMP/skin-update.patch" | sha256sum -c -
           cd CoreELEC/sources/kodi/xbmc-local
           git apply --index --whitespace=error "$RUNNER_TEMP/skin-update.patch"
           git diff --cached --check
@@ -318,8 +318,8 @@ jobs:
             echo "KodiBase=22eadf9331b2f4eb75e83024f77617de45bc74e5"
             echo "KodiPatched=0f30fab24455e2952dc0bde32bd9d767fc8c322f"
             echo "KodiBranch=test/t5a-dev-20261213-af3"
-            echo "UpdateFix=28b5c0966410911a0ba0a08a81f1bb53e1f2317b"
-            echo "UpdatePatch=2391b4f2b336d56731f817238d2339e2c65c45ad154f0e0281fe5217cb5ad385"
+            echo "UpdateFix=df7124b434cd7ed11ba23f6d3d167ae68605f189"
+            echo "UpdatePatch=11a63a0092390cd43be600fcb2ebf821b5af6b6fc561ddf7efe39697e564e8b9"
             echo "RaceFix=d321dca66bd83791bc11ac30e13ea4b0b867c16b"
             echo "RacePatch=0a8b716b25585ba04619e4527cc74178cfd35b8fad36aa293dacac88bbbfe2a3"
             echo "TracePatch=5ca14816c743af692b81154aa005d2e0dbec7c9a3e2fca0f9e0ade8e11098a0a"
