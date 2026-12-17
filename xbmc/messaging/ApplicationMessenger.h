@@ -257,6 +257,9 @@ public:
   //! Wait for the GUI callback. Return false if it was discarded or threw. Do not hold a lock.
   [[nodiscard]] bool SendCallback(std::function<void()> callback);
 
+  //! Service one waiting SendCallback on the GUI thread without dispatching other messages.
+  void ProcessSynchronousCallback();
+
   //! GUI thread only. A nested message pump can request shutdown inside a callback.
   bool IsInSynchronousCallback() const { return m_syncCallbackDepth != 0; }
 

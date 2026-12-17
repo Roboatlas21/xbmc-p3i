@@ -104,8 +104,8 @@ public:
 private:
   AddonPtr InstallAndRegister(const std::string& installFrom);
   AddonPtr InstallSkin(const std::string& installFrom);
-  bool InstallDependencies();
-  bool Install(const std::string& installFrom);
+  bool Install(const std::string& installFrom,
+               const ADDON::RepositoryPtr& repo = ADDON::RepositoryPtr());
   bool DownloadPackage(const std::string& path, const std::string& dest);
 
   bool DoFileOperation(FileAction action,
@@ -799,10 +799,6 @@ bool CAddonInstallJob::DoWork()
 
   m_currentType = CAddonInstallJob::TYPE_INSTALL;
 
-  // A busy or missing dependency must leave the parent registered and running.
-  if (!InstallDependencies())
-    return false;
-
   ADDON::OnPreInstall(m_addon);
 
   // The GUI waits for startup migration and cannot service a synchronous callback yet.
@@ -1063,7 +1059,7 @@ AddonPtr CAddonInstallJob::InstallAndRegister(const std::string& installFrom)
     return nullptr;
   }
 
-  if (!Install(installFrom))
+  if (!Install(installFrom, m_repo))
     return nullptr;
 
   AddonPtr installed;
@@ -1076,7 +1072,7 @@ AddonPtr CAddonInstallJob::InstallAndRegister(const std::string& installFrom)
   return installed;
 }
 
-bool CAddonInstallJob::InstallDependencies()
+bool CAddonInstallJob::Install(const std::string &installFrom, const RepositoryPtr& repo)
 {
   const auto& deps = m_addon->GetDependencies();
 
@@ -1123,18 +1119,21 @@ bool CAddonInstallJob::InstallDependencies()
       {
         // we have it but our version isn't good enough, or we don't have it and we need it
 
-        // A dependency can itself be waiting for a synchronous skin callback.
-        // Only workers can wait for the job without blocking the GUI.
+        // A skin dependency may itself be waiting for the GUI to start its update.
         if (CAddonInstaller::GetInstance().HasJob(addonID))
         {
-          const bool onGuiThread = CServiceBroker::GetAppMessenger()->IsProcessThread();
-          while (!onGuiThread && CAddonInstaller::GetInstance().HasJob(addonID))
+          const auto messenger = CServiceBroker::GetAppMessenger();
+          while (CAddonInstaller::GetInstance().HasJob(addonID))
+          {
+            if (messenger->IsProcessThread())
+              messenger->ProcessSynchronousCallback();
             KODI::TIME::Sleep(50ms);
+          }
 
-          // A failed update may have restored the previous version.
-          if (onGuiThread ||
-              !CServiceBroker::GetAddonMgr().GetAddon(addonID, dependency, OnlyEnabled::CHOICE_NO) ||
-              !dependency->MeetsVersion(versionMin, version))
+          // Recovery can put an older skin back in the registry.
+          if (!CServiceBroker::GetAddonMgr().GetAddon(addonID, dependency, OnlyEnabled::CHOICE_NO) ||
+              (dependency->HasMainType(AddonType::SKIN) &&
+               !dependency->MeetsVersion(versionMin, version)))
           {
             CLog::Log(LOGERROR, "CAddonInstallJob[{}]: failed to install dependency {}",
                       m_addon->ID(), addonID);
@@ -1152,7 +1151,7 @@ bool CAddonInstallJob::InstallDependencies()
           // we need to override "parentRepoId" if the passed in repo is valid.
 
           const std::string& parentRepoId =
-              m_addon->Origin().empty() && m_repo ? m_repo->ID() : m_addon->Origin();
+              m_addon->Origin().empty() && repo ? repo->ID() : m_addon->Origin();
 
           if (!addonRepos.FindDependency(addonID, parentRepoId, dependencyToInstall, repoForDep))
           {
@@ -1212,11 +1211,7 @@ bool CAddonInstallJob::InstallDependencies()
 
   SetText(g_localizeStrings.Get(24086));
   SetProgress(static_cast<unsigned int>(100.0 * (totalSteps - 1.0) / totalSteps));
-  return true;
-}
 
-bool CAddonInstallJob::Install(const std::string& installFrom)
-{
   CFilesystemInstaller fsInstaller;
   if (!fsInstaller.InstallToFilesystem(installFrom, m_addon->ID()))
   {

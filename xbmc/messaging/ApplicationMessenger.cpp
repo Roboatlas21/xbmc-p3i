@@ -197,6 +197,32 @@ bool CApplicationMessenger::SendCallback(std::function<void()> callback)
   return SendMsg(std::move(message), true) == 1;
 }
 
+void CApplicationMessenger::ProcessSynchronousCallback()
+{
+  std::unique_lock<CCriticalSection> lock(m_critSection);
+  if (m_bStop || !IsProcessThread())
+    return;
+
+  // Keep the order of everything else, including posted and legacy callbacks.
+  std::unique_ptr<ThreadMessage> pending;
+  for (auto left = m_vecMessages.size(); left > 0; --left)
+  {
+    auto* msg = m_vecMessages.front();
+    if (!pending && msg->dwMessage == TMSG_CALLBACK && msg->callback && msg->waitEvent)
+      pending.reset(msg);
+    else
+      m_vecMessages.push(msg);
+    m_vecMessages.pop();
+  }
+  lock.unlock();
+
+  if (pending)
+  {
+    ProcessMessage(pending.get());
+    pending->waitEvent->Set();
+  }
+}
+
 void CApplicationMessenger::PostMsg(uint32_t messageId)
 {
   SendMsg(ThreadMessage{ messageId }, false);
