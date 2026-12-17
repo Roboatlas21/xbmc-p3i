@@ -47,6 +47,8 @@
 #include "utils/log.h"
 #include "video/dialogs/GUIDialogFullScreenInfo.h"
 
+#include <utility>
+
 using namespace KODI::MESSAGING;
 
 CApplicationSkinHandling::CApplicationSkinHandling(IMsgTargetCallback* msgCb,
@@ -416,12 +418,39 @@ bool CApplicationSkinHandling::LoadCustomWindows()
   return true;
 }
 
+void CApplicationSkinHandling::BeginSkinUpdate(const std::string& id)
+{
+  m_updatingSkin = id;
+  UnloadSkin();
+}
+
+void CApplicationSkinHandling::EndSkinUpdate(bool failed)
+{
+  const auto id = std::exchange(m_updatingSkin, {});
+  // Successful installs request their own reload from OnPostInstall.
+  if (!failed)
+    return;
+
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  if (settings->GetString(CSettings::SETTING_LOOKANDFEEL_SKIN) == id)
+    ReloadSkin();
+}
+
 void CApplicationSkinHandling::ReloadSkin(bool confirm)
 {
   if (!g_SkinInfo || m_bInitializing)
     return; // Don't allow reload before skin is loaded by system
 
-  std::string oldSkin = g_SkinInfo->ID();
+  const std::string oldSkin = g_SkinInfo->ID();
+  const std::shared_ptr<CSettings> settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  const std::string newSkin = settings->GetString(CSettings::SETTING_LOOKANDFEEL_SKIN);
+
+  // The old add-on can still be registered when the GUI finishes unloading it.
+  if (!m_updatingSkin.empty() && newSkin == m_updatingSkin)
+  {
+    CLog::LogF(LOGDEBUG, "Skipping reload of {} while the skin is being updated", newSkin);
+    return;
+  }
 
   CGUIMessage msg(GUI_MSG_LOAD_SKIN, -1,
                   CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow());
@@ -433,8 +462,6 @@ void CApplicationSkinHandling::ReloadSkin(bool confirm)
   // to python, hence the announcement.
   CServiceBroker::GetAnnouncementManager()->Announce(ANNOUNCEMENT::GUI, "OnSkinUnloading");
 
-  const std::shared_ptr<CSettings> settings = CServiceBroker::GetSettingsComponent()->GetSettings();
-  std::string newSkin = settings->GetString(CSettings::SETTING_LOOKANDFEEL_SKIN);
   if (LoadSkin(newSkin))
   {
     // We ask the running OnAction loops to stop after this call

@@ -30,6 +30,8 @@ public:
                            bool& bInitializing);
 
   void UnloadSkin();
+  void BeginSkinUpdate(const std::string& id);
+  void EndSkinUpdate(bool failed);
 
   bool OnSettingChanged(const CSetting& setting);
   void ReloadSkin(bool confirm = false);
@@ -60,6 +62,7 @@ protected:
   void ProcessSkin() const;
 
   bool m_saveSkinOnUnloading = true;
+  std::string m_updatingSkin;
   bool m_confirmSkinChange = true;
   bool m_ignoreSkinSettingChanges = false;
   IMsgTargetCallback* m_msgCb;

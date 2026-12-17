@@ -19,8 +19,11 @@
 #include "addons/AddonRepos.h"
 #include "addons/Repository.h"
 #include "addons/RepositoryUpdater.h"
+#include "addons/Skin.h"
 #include "addons/addoninfo/AddonInfo.h"
 #include "addons/addoninfo/AddonType.h"
+#include "application/ApplicationComponents.h"
+#include "application/ApplicationSkinHandling.h"
 #include "dialogs/GUIDialogExtendedProgressBar.h"
 #include "events/AddonManagementEvent.h"
 #include "events/EventLog.h"
@@ -31,6 +34,7 @@
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h" // for callback
 #include "guilib/LocalizeStrings.h"
+#include "messaging/ApplicationMessenger.h"
 #include "messaging/helpers/DialogHelper.h"
 #include "messaging/helpers/DialogOKHelper.h"
 #include "settings/AdvancedSettings.h"
@@ -45,6 +49,8 @@
 #include "utils/XTimeUtils.h"
 #include "utils/log.h"
 
+#include <atomic>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -96,8 +102,8 @@ public:
   };
 
 private:
-  void OnPreInstall();
-  void OnPostInstall();
+  AddonPtr InstallAndRegister(const std::string& installFrom);
+  AddonPtr InstallSkin(const std::string& installFrom);
   bool Install(const std::string& installFrom,
                const ADDON::RepositoryPtr& repo = ADDON::RepositoryPtr());
   bool DownloadPackage(const std::string& path, const std::string& dest);
@@ -793,28 +799,15 @@ bool CAddonInstallJob::DoWork()
 
   m_currentType = CAddonInstallJob::TYPE_INSTALL;
 
-  // run any pre-install functions
   ADDON::OnPreInstall(m_addon);
 
-  if (!CServiceBroker::GetAddonMgr().UnloadAddon(m_addon->ID()))
-  {
-    CLog::Log(LOGERROR, "CAddonInstallJob[{}]: failed to unload addon.", m_addon->ID());
-    return false;
-  }
-
-  // perform install
-  if (!Install(installFrom, m_repo))
+  // The GUI waits for startup migration and cannot service a synchronous callback yet.
+  const bool skin = m_addon->HasMainType(AddonType::SKIN) && CServiceBroker::IsServiceManagerUp();
+  auto installedAddon = skin ? InstallSkin(installFrom) : InstallAndRegister(installFrom);
+  if (!installedAddon)
     return false;
 
-  // Load new installed and if succeeded replace defined m_addon here with new one
-  if (!CServiceBroker::GetAddonMgr().LoadAddon(m_addon->ID(), m_addon->Origin(),
-                                               m_addon->Version()) ||
-      !CServiceBroker::GetAddonMgr().GetAddon(m_addon->ID(), m_addon, OnlyEnabled::CHOICE_YES))
-  {
-    CLog::Log(LOGERROR, "CAddonInstallJob[{}]: failed to reload addon", m_addon->ID());
-    return false;
-  }
-
+  m_addon = std::move(installedAddon);
   g_localizeStrings.LoadAddonStrings(URIUtils::AddFileToFolder(m_addon->Path(), "resources/language/"),
       CServiceBroker::GetSettingsComponent()->GetSettings()->GetString(CSettings::SETTING_LOCALE_LANGUAGE), m_addon->ID());
 
@@ -1019,6 +1012,65 @@ bool CAddonInstallJob::DoFileOperation(FileAction action, CFileItemList &items, 
   }
 
   return result;
+}
+
+AddonPtr CAddonInstallJob::InstallSkin(const std::string& installFrom)
+{
+  static std::atomic<uint64_t> latestUpdate{0};
+  uint64_t updateId{0};
+  std::shared_ptr<CApplicationSkinHandling> skin;
+  const auto id = m_addon->ID();
+  auto& addonMgr = CServiceBroker::GetAddonMgr();
+  const auto messenger = CServiceBroker::GetAppMessenger();
+
+  // Check the selection and start the update together on the GUI thread.
+  const bool ready = messenger->SendCallback([&] {
+    if (!g_SkinInfo || !m_addon->IsInUse())
+      return;
+
+    skin = CServiceBroker::GetAppComponents().GetComponent<CApplicationSkinHandling>();
+    updateId = ++latestUpdate;
+    skin->BeginSkinUpdate(id);
+  });
+
+  // If unloading threw, the original registration is intact. Only the GUI needs recovery.
+  const auto previous = ready && skin ? addonMgr.GetAddonInfo(id, AddonType::SKIN) : nullptr;
+  auto installed = ready ? InstallAndRegister(installFrom) : nullptr;
+  if (!skin || updateId != latestUpdate)
+    return installed;
+
+  if (ready && !installed && !addonMgr.RestoreSkin(id, previous))
+    CLog::Log(LOGWARNING, "Could not restore {} after a failed skin update", id);
+
+  // A retry may start before the GUI processes this completion.
+  messenger->PostCallback([skin, updateId, failed = !installed] {
+    if (updateId == latestUpdate)
+      skin->EndSkinUpdate(failed);
+  });
+  return installed;
+}
+
+AddonPtr CAddonInstallJob::InstallAndRegister(const std::string& installFrom)
+{
+  auto& addonMgr = CServiceBroker::GetAddonMgr();
+  const auto id = m_addon->ID();
+  if (!addonMgr.UnloadAddon(id))
+  {
+    CLog::Log(LOGERROR, "CAddonInstallJob[{}]: failed to unload addon.", id);
+    return nullptr;
+  }
+
+  if (!Install(installFrom, m_repo))
+    return nullptr;
+
+  AddonPtr installed;
+  if (!addonMgr.LoadAddon(id, m_addon->Origin(), m_addon->Version()) ||
+      !addonMgr.GetAddon(id, installed, OnlyEnabled::CHOICE_YES))
+  {
+    CLog::Log(LOGERROR, "CAddonInstallJob[{}]: failed to reload addon", id);
+    return nullptr;
+  }
+  return installed;
 }
 
 bool CAddonInstallJob::Install(const std::string &installFrom, const RepositoryPtr& repo)
