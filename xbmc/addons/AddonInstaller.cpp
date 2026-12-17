@@ -1131,7 +1131,10 @@ bool CAddonInstallJob::InstallDependencies()
           while (!onGuiThread && CAddonInstaller::GetInstance().HasJob(addonID))
             KODI::TIME::Sleep(50ms);
 
-          if (onGuiThread || !CServiceBroker::GetAddonMgr().IsAddonInstalled(addonID))
+          // A failed update may have restored the previous version.
+          if (onGuiThread ||
+              !CServiceBroker::GetAddonMgr().GetAddon(addonID, dependency, OnlyEnabled::CHOICE_NO) ||
+              !dependency->MeetsVersion(versionMin, version))
           {
             CLog::Log(LOGERROR, "CAddonInstallJob[{}]: failed to install dependency {}",
                       m_addon->ID(), addonID);
