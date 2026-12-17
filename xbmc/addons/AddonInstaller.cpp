@@ -1079,7 +1079,8 @@ bool CAddonInstallJob::InstallDependencies()
           while (CAddonInstaller::GetInstance().HasJob(addonID))
             KODI::TIME::Sleep(50ms);
 
-          if (!CServiceBroker::GetAddonMgr().IsAddonInstalled(addonID))
+          if (!CServiceBroker::GetAddonMgr().GetAddon(addonID, dependency, OnlyEnabled::CHOICE_NO) ||
+              !dependency->MeetsVersion(versionMin, version))
           {
             CLog::Log(LOGERROR, "CAddonInstallJob[{}]: failed to install dependency {}",
                       m_addon->ID(), addonID);
