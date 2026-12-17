@@ -12,6 +12,7 @@
 #include "utils/EventStream.h"
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -69,12 +70,6 @@ enum class CheckIncompatible : bool
 {
   CHOICE_YES = true,
   CHOICE_NO = false,
-};
-
-enum class AddonSearch
-{
-  ALL,
-  BUNDLED_ONLY
 };
 
 /**
@@ -200,13 +195,11 @@ public:
      * \param addonId addon to check
      * \param origin origin to check
      * \param addonVersion version to check
-     * \param search locations to scan for the requested version
      * \return True if installed, false otherwise
      */
   bool FindAddon(const std::string& addonId,
                  const std::string& origin,
-                 const CAddonVersion& addonVersion,
-                 AddonSearch search = AddonSearch::ALL);
+                 const CAddonVersion& addonVersion);
 
   /*!
      * @brief Fills the the provided vector with the list of incompatible
@@ -254,8 +247,10 @@ public:
      */
   bool LoadAddon(const std::string& addonId,
                  const std::string& origin,
-                 const CAddonVersion& addonVersion,
-                 AddonSearch search = AddonSearch::ALL);
+                 const CAddonVersion& addonVersion);
+
+  //! Restore the original skin or its bundled default after an interrupted install.
+  bool RestoreSkin(const std::string& id, const AddonInfoPtr& previous);
 
   /*! @note: should only be called by AddonInstaller
      *
@@ -641,6 +636,8 @@ private:
   bool EnableSingle(const std::string& id);
 
   void FindAddons(ADDON_INFO_LIST& addonmap, const std::string& path);
+  bool RegisterAddon(const AddonInfoPtr& info, const std::string& origin);
+  bool LoadAddon(const std::string& addonId, const std::function<bool()>& registerAddon);
 
   /*!
      * @brief Fills the the provided vector with the list of incompatible

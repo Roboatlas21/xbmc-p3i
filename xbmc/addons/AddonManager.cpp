@@ -28,6 +28,9 @@
 #include "events/NotificationEvent.h"
 #include "filesystem/Directory.h"
 #include "filesystem/SpecialProtocol.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
+#include "settings/lib/Setting.h"
 #include "utils/FileUtils.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
@@ -667,8 +670,7 @@ bool CAddonMgr::HasType(const std::string& id, AddonType type)
 
 bool CAddonMgr::FindAddon(const std::string& addonId,
                           const std::string& origin,
-                          const CAddonVersion& addonVersion,
-                          AddonSearch search)
+                          const CAddonVersion& addonVersion)
 {
   std::map<std::string, std::shared_ptr<CAddonInfo>> installedAddons;
 
@@ -676,22 +678,25 @@ bool CAddonMgr::FindAddon(const std::string& addonId,
   // Confirm special://xbmcbin/addons and special://xbmc/addons are not the same
   if (!CSpecialProtocol::ComparePath("special://xbmcbin/addons", "special://xbmc/addons"))
     FindAddons(installedAddons, "special://xbmc/addons");
-  // A user copy can have the same XML ID and version under any folder name.
-  if (search == AddonSearch::ALL)
-    FindAddons(installedAddons, "special://home/addons");
+  FindAddons(installedAddons, "special://home/addons");
 
   const auto it = installedAddons.find(addonId);
   if (it == installedAddons.cend() || it->second->Version() != addonVersion)
     return false;
 
+  return RegisterAddon(it->second, origin);
+}
+
+bool CAddonMgr::RegisterAddon(const AddonInfoPtr& info, const std::string& origin)
+{
   std::unique_lock<CCriticalSection> lock(m_critSection);
 
-  m_database->GetInstallData(it->second);
-  CLog::Log(LOGINFO, "CAddonMgr::{}: {} v{} installed", __FUNCTION__, addonId,
-            addonVersion.asString());
+  m_database->GetInstallData(info);
+  CLog::Log(LOGINFO, "CAddonMgr::{}: {} v{} installed", __FUNCTION__, info->ID(),
+            info->Version().asString());
 
-  m_installedAddons[addonId] = it->second; // insert/replace entry
-  m_database->AddInstalledAddon(it->second, origin);
+  m_installedAddons[info->ID()] = info;
+  m_database->AddInstalledAddon(info, origin);
 
   // Reload caches
   std::map<std::string, AddonDisabledReason> tmpDisabled;
@@ -768,8 +773,41 @@ bool CAddonMgr::UnloadAddon(const std::string& addonId)
 
 bool CAddonMgr::LoadAddon(const std::string& addonId,
                           const std::string& origin,
-                          const CAddonVersion& addonVersion,
-                          AddonSearch search)
+                          const CAddonVersion& addonVersion)
+{
+  return LoadAddon(addonId, [&] { return FindAddon(addonId, origin, addonVersion); });
+}
+
+bool CAddonMgr::RestoreSkin(const std::string& id, const AddonInfoPtr& previous)
+{
+  // A directory scan can pick a backup with the same ID and version.
+  const auto restore = [&](const std::string& path, const AddonInfoPtr& original) {
+    if (!CFileUtils::Exists(URIUtils::AddFileToFolder(path, "addon.xml")))
+      return false;
+    const auto info = CAddonInfoBuilder::Generate(path);
+    if (!info || info->ID() != id || info->MainType() != AddonType::SKIN ||
+        (original && info->Version() != original->Version()))
+      return false;
+
+    const std::string origin = original ? original->Origin() : ORIGIN_SYSTEM;
+    return LoadAddon(id, [&] { return RegisterAddon(info, origin); });
+  };
+
+  if (previous && restore(previous->Path(), previous))
+    return true;
+
+  // If the default itself was being replaced, ReloadSkin needs its system copy registered.
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  const auto skin = std::static_pointer_cast<const CSettingString>(
+      settings->GetSetting(CSettings::SETTING_LOOKANDFEEL_SKIN));
+  if (!skin || skin->GetDefault() != id)
+    return false;
+
+  return restore("special://xbmc/addons/" + id, nullptr) ||
+         restore("special://xbmcbin/addons/" + id, nullptr);
+}
+
+bool CAddonMgr::LoadAddon(const std::string& addonId, const std::function<bool()>& registerAddon)
 {
   std::unique_lock<CCriticalSection> lock(m_critSection);
 
@@ -779,9 +817,9 @@ bool CAddonMgr::LoadAddon(const std::string& addonId,
     return true;
   }
 
-  if (!FindAddon(addonId, origin, addonVersion, search))
+  if (!registerAddon())
   {
-    CLog::Log(LOGERROR, "CAddonMgr: could not reload add-on {}. FindAddon failed.", addonId);
+    CLog::Log(LOGERROR, "CAddonMgr: could not reload add-on {}. Registration failed.", addonId);
     return false;
   }
 

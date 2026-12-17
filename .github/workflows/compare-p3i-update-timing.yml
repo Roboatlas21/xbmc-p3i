@@ -16,16 +16,16 @@ jobs:
           persist-credentials: false
       - name: Check the only production difference
         run: |
-          git diff --stat 6eee0667d280f5d39e3c87b1c251159ee19c21de 01a7c7d5ffe29ae5adb1c1853330e58cecb62a72
-          test "$(git rev-parse 01a7c7d5ffe29ae5adb1c1853330e58cecb62a72~9)" = 6eee0667d280f5d39e3c87b1c251159ee19c21de
-          test "$(git rev-parse 01a7c7d5ffe29ae5adb1c1853330e58cecb62a72^{tree})" = 1c0c013d07e875dbedcdc4dfd7698293b444bf60
+          git diff --stat 6eee0667d280f5d39e3c87b1c251159ee19c21de 77f8e4b5a43d34512c62112725c5856845173248
+          test "$(git rev-parse 77f8e4b5a43d34512c62112725c5856845173248~3)" = 6eee0667d280f5d39e3c87b1c251159ee19c21de
+          test "$(git rev-parse 77f8e4b5a43d34512c62112725c5856845173248^{tree})" = c0827d45f70f0f30bc11d6e24e467a5ec5418bfc
       - name: Compare three isolated runs per revision
         run: |
           result=0
           for leg in dev-1 update-1 update-2 dev-2 dev-3 update-3; do
             case "$leg" in
               dev-*) revision=6eee0667d280f5d39e3c87b1c251159ee19c21de ;;
-              update-*) revision=01a7c7d5ffe29ae5adb1c1853330e58cecb62a72 ;;
+              update-*) revision=77f8e4b5a43d34512c62112725c5856845173248 ;;
             esac
             git checkout --detach "$revision"
             test "$(git rev-parse HEAD)" = "$revision"

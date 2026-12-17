@@ -17,7 +17,7 @@ jobs:
           - version: dev
             revision: 6eee0667d280f5d39e3c87b1c251159ee19c21de
           - version: update
-            revision: 01a7c7d5ffe29ae5adb1c1853330e58cecb62a72
+            revision: 77f8e4b5a43d34512c62112725c5856845173248
     steps:
       - uses: actions/checkout@v4
         with:
