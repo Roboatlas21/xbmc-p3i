@@ -1022,9 +1022,9 @@ AddonPtr CAddonInstallJob::InstallSkin(const std::string& installFrom)
   auto& addonMgr = CServiceBroker::GetAddonMgr();
   const auto messenger = CServiceBroker::GetAppMessenger();
 
-  // Check the selection and start the update together on the GUI thread.
+  // The selected skin can differ from the running one until its queued reload completes.
   const bool ready = messenger->SendCallback([&] {
-    if (!g_SkinInfo || !m_addon->IsInUse())
+    if (!g_SkinInfo || (g_SkinInfo->ID() != id && !m_addon->IsInUse()))
       return;
 
     skin = CServiceBroker::GetAppComponents().GetComponent<CApplicationSkinHandling>();
