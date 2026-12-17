@@ -12,6 +12,7 @@
 #include "utils/EventStream.h"
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -247,6 +248,9 @@ public:
   bool LoadAddon(const std::string& addonId,
                  const std::string& origin,
                  const CAddonVersion& addonVersion);
+
+  //! Restore the original skin or its bundled default after an interrupted install.
+  bool RestoreSkin(const std::string& id, const AddonInfoPtr& previous);
 
   /*! @note: should only be called by AddonInstaller
      *
@@ -632,6 +636,8 @@ private:
   bool EnableSingle(const std::string& id);
 
   void FindAddons(ADDON_INFO_LIST& addonmap, const std::string& path);
+  bool RegisterAddon(const AddonInfoPtr& info, const std::string& origin);
+  bool LoadAddon(const std::string& addonId, const std::function<bool()>& registerAddon);
 
   /*!
      * @brief Fills the the provided vector with the list of incompatible
