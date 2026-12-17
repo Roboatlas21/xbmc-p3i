@@ -210,13 +210,14 @@ void CRepositoryUpdater::OnJobComplete(unsigned int jobID, bool success, CJob* j
       }
     }
 
+    // A skin install can wait for the GUI, which needs this lock to check for updates.
+    // Rescheduling can also join a timer callback that needs the lock.
+    lock.unlock();
     if (CAddonSystemSettings::GetInstance().GetAddonAutoUpdateMode() == AUTO_UPDATES_ON)
     {
       m_addonMgr.CheckAndInstallAddonUpdates(false);
     }
 
-    // Rescheduling can join a timer callback that needs the job-state lock.
-    lock.unlock();
     ScheduleUpdate(UpdateScheduleType::Regular);
 
     lock.lock();
