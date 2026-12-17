@@ -249,8 +249,8 @@ public:
                  const std::string& origin,
                  const CAddonVersion& addonVersion);
 
-  //! Restore the original skin or its bundled default after an interrupted install.
-  bool RestoreSkin(const std::string& id, const AddonInfoPtr& previous);
+  //! Re-register the bundled skin if an update of the default skin failed.
+  void RestoreDefaultSkin(const std::string& id);
 
   /*! @note: should only be called by AddonInstaller
      *
