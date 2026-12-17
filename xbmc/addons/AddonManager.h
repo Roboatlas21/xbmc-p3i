@@ -71,6 +71,12 @@ enum class CheckIncompatible : bool
   CHOICE_NO = false,
 };
 
+enum class AddonSearch
+{
+  ALL,
+  BUNDLED_ONLY
+};
+
 /**
   * Class - CAddonMgr
   * Holds references to all addons, enabled or
@@ -194,11 +200,13 @@ public:
      * \param addonId addon to check
      * \param origin origin to check
      * \param addonVersion version to check
+     * \param search locations to scan for the requested version
      * \return True if installed, false otherwise
      */
   bool FindAddon(const std::string& addonId,
                  const std::string& origin,
-                 const CAddonVersion& addonVersion);
+                 const CAddonVersion& addonVersion,
+                 AddonSearch search = AddonSearch::ALL);
 
   /*!
      * @brief Fills the the provided vector with the list of incompatible
@@ -246,7 +254,8 @@ public:
      */
   bool LoadAddon(const std::string& addonId,
                  const std::string& origin,
-                 const CAddonVersion& addonVersion);
+                 const CAddonVersion& addonVersion,
+                 AddonSearch search = AddonSearch::ALL);
 
   /*! @note: should only be called by AddonInstaller
      *
