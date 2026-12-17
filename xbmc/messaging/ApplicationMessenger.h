@@ -257,6 +257,9 @@ public:
   //! Wait for the GUI callback. Return false if it was discarded or threw. Do not hold a lock.
   [[nodiscard]] bool SendCallback(std::function<void()> callback);
 
+  //! GUI thread only. A nested message pump can request shutdown inside a callback.
+  bool IsInSynchronousCallback() const { return m_syncCallbackDepth != 0; }
+
   /*!
    * \brief Send a blocking message and wait for a response
    *
@@ -455,6 +458,7 @@ private:
   CCriticalSection m_critSection;
   std::thread::id m_guiThreadId;
   std::thread::id m_processThreadId;
+  unsigned int m_syncCallbackDepth{0};
   bool m_bStop{ false };
 };
 }

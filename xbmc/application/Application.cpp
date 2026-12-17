@@ -2430,6 +2430,14 @@ bool CApplication::Stop(int exitCode)
   // every quit path is covered, not just a clean player teardown.
   aml_dv_auto_letterbox_watch_stop();
 
+  // A nested message pump can reach Stop while a worker waits for the current
+  // GUI callback. Let it return before we shut down services and join jobs.
+  if (CServiceBroker::GetAppMessenger()->IsInSynchronousCallback())
+  {
+    m_pendingStop = exitCode;
+    return false;
+  }
+
   {
     // close inbound port
     CServiceBroker::UnregisterAppPort();
