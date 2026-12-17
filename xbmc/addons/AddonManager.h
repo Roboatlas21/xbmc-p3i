@@ -12,7 +12,6 @@
 #include "utils/EventStream.h"
 
 #include <cstdint>
-#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -191,16 +190,6 @@ public:
      */
   bool FindAddons();
 
-  /*! \brief Checks whether given addon with given origin/version is installed
-     * \param addonId addon to check
-     * \param origin origin to check
-     * \param addonVersion version to check
-     * \return True if installed, false otherwise
-     */
-  bool FindAddon(const std::string& addonId,
-                 const std::string& origin,
-                 const CAddonVersion& addonVersion);
-
   /*!
      * @brief Fills the the provided vector with the list of incompatible
      * enabled addons and returns if there's any.
@@ -243,14 +232,16 @@ public:
   /*!
      * @note: should only be called by AddonInstaller
      *
+     * Pass verified metadata for recovery to avoid scanning unrelated installation paths.
      * Returns true if the addon was successfully loaded and enabled; otherwise false.
      */
   bool LoadAddon(const std::string& addonId,
                  const std::string& origin,
-                 const CAddonVersion& addonVersion);
+                 const CAddonVersion& addonVersion,
+                 AddonInfoPtr info = {});
 
-  //! Re-register the bundled skin if an update of the default skin failed.
-  void RestoreDefaultSkin(const std::string& id);
+  //! Restore the original skin or its bundled default after an interrupted install.
+  bool RestoreSkin(const std::string& id, const AddonInfoPtr& previous);
 
   /*! @note: should only be called by AddonInstaller
      *
@@ -636,8 +627,8 @@ private:
   bool EnableSingle(const std::string& id);
 
   void FindAddons(ADDON_INFO_LIST& addonmap, const std::string& path);
-  bool RegisterAddon(const AddonInfoPtr& info, const std::string& origin);
-  bool LoadAddon(const std::string& addonId, const std::function<bool()>& registerAddon);
+  ADDON_INFO_LIST ScanAddons();
+  void RegisterAddon(const AddonInfoPtr& info, const std::string& origin);
 
   /*!
      * @brief Fills the the provided vector with the list of incompatible

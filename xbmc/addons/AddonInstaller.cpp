@@ -103,7 +103,6 @@ public:
 
 private:
   AddonPtr InstallAndRegister(const std::string& installFrom);
-  AddonPtr InstallSkin(const std::string& installFrom);
   bool Install(const std::string& installFrom,
                const ADDON::RepositoryPtr& repo = ADDON::RepositoryPtr());
   bool DownloadPackage(const std::string& path, const std::string& dest);
@@ -801,9 +800,7 @@ bool CAddonInstallJob::DoWork()
 
   ADDON::OnPreInstall(m_addon);
 
-  // The GUI waits for startup migration and cannot service a synchronous callback yet.
-  const bool skin = m_addon->HasMainType(AddonType::SKIN) && CServiceBroker::IsServiceManagerUp();
-  auto installedAddon = skin ? InstallSkin(installFrom) : InstallAndRegister(installFrom);
+  auto installedAddon = InstallAndRegister(installFrom);
   if (!installedAddon)
     return false;
 
@@ -1014,8 +1011,35 @@ bool CAddonInstallJob::DoFileOperation(FileAction action, CFileItemList &items, 
   return result;
 }
 
-AddonPtr CAddonInstallJob::InstallSkin(const std::string& installFrom)
+AddonPtr CAddonInstallJob::InstallAndRegister(const std::string& installFrom)
 {
+  auto& addonMgr = CServiceBroker::GetAddonMgr();
+  const auto id = m_addon->ID();
+
+  const auto install = [&]() -> AddonPtr {
+    if (!addonMgr.UnloadAddon(id))
+    {
+      CLog::Log(LOGERROR, "CAddonInstallJob[{}]: failed to unload addon.", id);
+      return nullptr;
+    }
+
+    if (!Install(installFrom, m_repo))
+      return nullptr;
+
+    AddonPtr installed;
+    if (!addonMgr.LoadAddon(id, m_addon->Origin(), m_addon->Version()) ||
+        !addonMgr.GetAddon(id, installed, OnlyEnabled::CHOICE_YES))
+    {
+      CLog::Log(LOGERROR, "CAddonInstallJob[{}]: failed to reload addon", id);
+      return nullptr;
+    }
+    return installed;
+  };
+
+  // The GUI waits for startup migration and cannot service a synchronous callback yet.
+  if (!m_addon->HasMainType(AddonType::SKIN) || !CServiceBroker::IsServiceManagerUp())
+    return install();
+
   static std::atomic<uint64_t> latestUpdate{0};
   uint64_t updateId{0};
   std::shared_ptr<CApplicationSkinHandling> skin;
@@ -1028,46 +1052,23 @@ AddonPtr CAddonInstallJob::InstallSkin(const std::string& installFrom)
 
     skin = CServiceBroker::GetAppComponents().GetComponent<CApplicationSkinHandling>();
     updateId = ++latestUpdate;
-    skin->BeginSkinUpdate(m_addon->ID());
+    skin->BeginSkinUpdate(id);
   });
 
-  // A discarded or interrupted GUI callback must leave the installation intact.
-  auto installed = ready ? InstallAndRegister(installFrom) : nullptr;
+  // If unloading threw, the original registration is intact. Only the GUI needs recovery.
+  const auto previous = ready && skin ? addonMgr.GetAddonInfo(id, AddonType::SKIN) : nullptr;
+  auto installed = ready ? install() : nullptr;
   if (!skin || updateId != latestUpdate)
     return installed;
 
-  // ReloadSkin handles ordinary failures. The default has no other skin to fall back to.
-  if (ready && !installed)
-    CServiceBroker::GetAddonMgr().RestoreDefaultSkin(m_addon->ID());
+  if (ready && !installed && !addonMgr.RestoreSkin(id, previous))
+    CLog::Log(LOGWARNING, "Could not restore {} after a failed skin update", id);
 
   // A retry may start before the GUI processes this completion.
   messenger->PostCallback([skin, updateId, failed = !installed] {
     if (updateId == latestUpdate)
       skin->EndSkinUpdate(failed);
   });
-  return installed;
-}
-
-AddonPtr CAddonInstallJob::InstallAndRegister(const std::string& installFrom)
-{
-  auto& addonMgr = CServiceBroker::GetAddonMgr();
-  const auto id = m_addon->ID();
-  if (!addonMgr.UnloadAddon(id))
-  {
-    CLog::Log(LOGERROR, "CAddonInstallJob[{}]: failed to unload addon.", id);
-    return nullptr;
-  }
-
-  if (!Install(installFrom, m_repo))
-    return nullptr;
-
-  AddonPtr installed;
-  if (!addonMgr.LoadAddon(id, m_addon->Origin(), m_addon->Version()) ||
-      !addonMgr.GetAddon(id, installed, OnlyEnabled::CHOICE_YES))
-  {
-    CLog::Log(LOGERROR, "CAddonInstallJob[{}]: failed to reload addon", id);
-    return nullptr;
-  }
   return installed;
 }
 
