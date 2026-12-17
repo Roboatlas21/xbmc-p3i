@@ -104,8 +104,8 @@ public:
 private:
   AddonPtr InstallAndRegister(const std::string& installFrom);
   AddonPtr InstallSkin(const std::string& installFrom);
-  bool Install(const std::string& installFrom,
-               const ADDON::RepositoryPtr& repo = ADDON::RepositoryPtr());
+  bool InstallDependencies();
+  bool Install(const std::string& installFrom);
   bool DownloadPackage(const std::string& path, const std::string& dest);
 
   bool DoFileOperation(FileAction action,
@@ -799,6 +799,10 @@ bool CAddonInstallJob::DoWork()
 
   m_currentType = CAddonInstallJob::TYPE_INSTALL;
 
+  // A busy or missing dependency must leave the parent registered and running.
+  if (!InstallDependencies())
+    return false;
+
   ADDON::OnPreInstall(m_addon);
 
   // The GUI waits for startup migration and cannot service a synchronous callback yet.
@@ -1059,7 +1063,7 @@ AddonPtr CAddonInstallJob::InstallAndRegister(const std::string& installFrom)
     return nullptr;
   }
 
-  if (!Install(installFrom, m_repo))
+  if (!Install(installFrom))
     return nullptr;
 
   AddonPtr installed;
@@ -1072,7 +1076,7 @@ AddonPtr CAddonInstallJob::InstallAndRegister(const std::string& installFrom)
   return installed;
 }
 
-bool CAddonInstallJob::Install(const std::string &installFrom, const RepositoryPtr& repo)
+bool CAddonInstallJob::InstallDependencies()
 {
   const auto& deps = m_addon->GetDependencies();
 
@@ -1145,7 +1149,7 @@ bool CAddonInstallJob::Install(const std::string &installFrom, const RepositoryP
           // we need to override "parentRepoId" if the passed in repo is valid.
 
           const std::string& parentRepoId =
-              m_addon->Origin().empty() && repo ? repo->ID() : m_addon->Origin();
+              m_addon->Origin().empty() && m_repo ? m_repo->ID() : m_addon->Origin();
 
           if (!addonRepos.FindDependency(addonID, parentRepoId, dependencyToInstall, repoForDep))
           {
@@ -1205,7 +1209,11 @@ bool CAddonInstallJob::Install(const std::string &installFrom, const RepositoryP
 
   SetText(g_localizeStrings.Get(24086));
   SetProgress(static_cast<unsigned int>(100.0 * (totalSteps - 1.0) / totalSteps));
+  return true;
+}
 
+bool CAddonInstallJob::Install(const std::string& installFrom)
+{
   CFilesystemInstaller fsInstaller;
   if (!fsInstaller.InstallToFilesystem(installFrom, m_addon->ID()))
   {
