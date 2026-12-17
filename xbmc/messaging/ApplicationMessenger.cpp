@@ -182,6 +182,16 @@ int CApplicationMessenger::SendMsg(uint32_t messageId, int param1, int param2, v
       true);
 }
 
+bool CApplicationMessenger::SendCallback(std::function<void()> callback)
+{
+  if (!callback)
+    return false;
+
+  ThreadMessage message{TMSG_CALLBACK};
+  message.callback = std::move(callback);
+  return SendMsg(std::move(message), true) == 1;
+}
+
 void CApplicationMessenger::PostMsg(uint32_t messageId)
 {
   SendMsg(ThreadMessage{ messageId }, false);
@@ -253,6 +263,7 @@ void CApplicationMessenger::ProcessMessage(ThreadMessage *pMsg)
       try
       {
         pMsg->callback();
+        pMsg->SetResult(1);
       }
       catch (const std::exception& error)
       {
