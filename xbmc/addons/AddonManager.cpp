@@ -667,7 +667,8 @@ bool CAddonMgr::HasType(const std::string& id, AddonType type)
 
 bool CAddonMgr::FindAddon(const std::string& addonId,
                           const std::string& origin,
-                          const CAddonVersion& addonVersion)
+                          const CAddonVersion& addonVersion,
+                          AddonSearch search)
 {
   std::map<std::string, std::shared_ptr<CAddonInfo>> installedAddons;
 
@@ -675,7 +676,9 @@ bool CAddonMgr::FindAddon(const std::string& addonId,
   // Confirm special://xbmcbin/addons and special://xbmc/addons are not the same
   if (!CSpecialProtocol::ComparePath("special://xbmcbin/addons", "special://xbmc/addons"))
     FindAddons(installedAddons, "special://xbmc/addons");
-  FindAddons(installedAddons, "special://home/addons");
+  // A user copy can have the same XML ID and version under any folder name.
+  if (search == AddonSearch::ALL)
+    FindAddons(installedAddons, "special://home/addons");
 
   const auto it = installedAddons.find(addonId);
   if (it == installedAddons.cend() || it->second->Version() != addonVersion)
@@ -765,7 +768,8 @@ bool CAddonMgr::UnloadAddon(const std::string& addonId)
 
 bool CAddonMgr::LoadAddon(const std::string& addonId,
                           const std::string& origin,
-                          const CAddonVersion& addonVersion)
+                          const CAddonVersion& addonVersion,
+                          AddonSearch search)
 {
   std::unique_lock<CCriticalSection> lock(m_critSection);
 
@@ -775,7 +779,7 @@ bool CAddonMgr::LoadAddon(const std::string& addonId,
     return true;
   }
 
-  if (!FindAddon(addonId, origin, addonVersion))
+  if (!FindAddon(addonId, origin, addonVersion, search))
   {
     CLog::Log(LOGERROR, "CAddonMgr: could not reload add-on {}. FindAddon failed.", addonId);
     return false;

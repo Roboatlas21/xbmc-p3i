@@ -75,11 +75,6 @@ bool RestoreBundledDefaultSkin(CAddonMgr& addonMgr, const std::string& id)
   if (!skin || skin->GetDefault() != id)
     return false;
 
-  // LoadAddon also scans the home directory. Never give an unexpected user
-  // copy the system origin, even if its version matches the bundled skin.
-  if (CFile::Exists("special://home/addons/" + id + "/addon.xml"))
-    return false;
-
   // A failed rename can leave only the older system copy. ReloadSkin cannot
   // fall back to the default when the default itself is no longer registered.
   for (const auto* root : {"special://xbmc/addons/", "special://xbmcbin/addons/"})
@@ -88,7 +83,7 @@ bool RestoreBundledDefaultSkin(CAddonMgr& addonMgr, const std::string& id)
     AddonPtr bundled;
     if (CFile::Exists(path + "/addon.xml") && addonMgr.LoadAddonDescription(path, bundled) &&
         bundled->ID() == id && bundled->HasMainType(AddonType::SKIN) &&
-        addonMgr.LoadAddon(id, ORIGIN_SYSTEM, bundled->Version()))
+        addonMgr.LoadAddon(id, ORIGIN_SYSTEM, bundled->Version(), AddonSearch::BUNDLED_ONLY))
       return true;
   }
   return false;
