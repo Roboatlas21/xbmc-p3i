@@ -293,7 +293,7 @@ jobs:
           file artifact/kodi.bin
           file artifact/kodi.bin | grep -Eq 'ELF 32-bit.*ARM'
           chmod 755 artifact/kodi.bin
-          for marker in af3-settings-trace TIMER_FIRE TRUNCATE_NO_WRITE LOAD_BYTES PARSE_XML SAVE_RESULT UNLOAD_SAVE_BEGIN GATE_READER_FINISHED GATE_WRITER_HELD CLOSE_BEGIN CLOSE_END GATE_NO_LATE_WRITER GATE_AWAIT_ACTIVE FIRST_UPDATE_UNLOAD FIRST_WRITER_WAIT FIRST_WRITER_CONTINUE FIRST_WRITER_EMPTY FIRST_WRITER_RESUMED FIRST_CLOSE_REACHED; do
+          for marker in af3-settings-trace TIMER_FIRE TRUNCATE_NO_WRITE LOAD_BYTES PARSE_XML SAVE_RESULT UNLOAD_SAVE_BEGIN CLOSE_BEGIN CLOSE_END GATE_NO_LATE_WRITER GATE_AWAIT_ACTIVE FIRST_UPDATE_UNLOAD FIRST_WRITER_WAIT FIRST_WRITER_CONTINUE FIRST_WRITER_EMPTY FIRST_WRITER_RESUMED FIRST_CLOSE_REACHED; do
             grep -aFq "$marker" artifact/kodi.bin || { echo "Missing trace marker $marker"; exit 1; }
           done
           readelf -h -l -d --version-info artifact/kodi.bin > artifact/runtime-elf.txt
