@@ -1119,15 +1119,15 @@ bool CAddonInstallJob::Install(const std::string &installFrom, const RepositoryP
       {
         // we have it but our version isn't good enough, or we don't have it and we need it
 
-        // dependency is already queued up for install - ::Install will fail
-        // instead we wait until the Job has finished. note that we
-        // recall install on purpose in case prior installation failed
+        // A dependency can itself be waiting for a synchronous skin callback.
+        // Only workers can wait for the job without blocking the GUI.
         if (CAddonInstaller::GetInstance().HasJob(addonID))
         {
-          while (CAddonInstaller::GetInstance().HasJob(addonID))
+          const bool onGuiThread = CServiceBroker::GetAppMessenger()->IsProcessThread();
+          while (!onGuiThread && CAddonInstaller::GetInstance().HasJob(addonID))
             KODI::TIME::Sleep(50ms);
 
-          if (!CServiceBroker::GetAddonMgr().IsAddonInstalled(addonID))
+          if (onGuiThread || !CServiceBroker::GetAddonMgr().IsAddonInstalled(addonID))
           {
             CLog::Log(LOGERROR, "CAddonInstallJob[{}]: failed to install dependency {}",
                       m_addon->ID(), addonID);
