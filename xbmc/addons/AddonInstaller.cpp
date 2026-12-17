@@ -104,8 +104,8 @@ public:
 private:
   AddonPtr InstallAndRegister(const std::string& installFrom);
   AddonPtr InstallSkin(const std::string& installFrom);
-  bool Install(const std::string& installFrom,
-               const ADDON::RepositoryPtr& repo = ADDON::RepositoryPtr());
+  bool InstallDependencies();
+  bool Install(const std::string& installFrom);
   bool DownloadPackage(const std::string& path, const std::string& dest);
 
   bool DoFileOperation(FileAction action,
@@ -799,6 +799,10 @@ bool CAddonInstallJob::DoWork()
 
   m_currentType = CAddonInstallJob::TYPE_INSTALL;
 
+  // A busy or missing dependency must leave the parent registered and running.
+  if (!InstallDependencies())
+    return false;
+
   ADDON::OnPreInstall(m_addon);
 
   // The GUI waits for startup migration and cannot service a synchronous callback yet.
@@ -1022,9 +1026,9 @@ AddonPtr CAddonInstallJob::InstallSkin(const std::string& installFrom)
   auto& addonMgr = CServiceBroker::GetAddonMgr();
   const auto messenger = CServiceBroker::GetAppMessenger();
 
-  // Check the selection and start the update together on the GUI thread.
+  // The selected skin can differ from the running one until its queued reload completes.
   const bool ready = messenger->SendCallback([&] {
-    if (!g_SkinInfo || !m_addon->IsInUse())
+    if (!g_SkinInfo || (g_SkinInfo->ID() != id && !m_addon->IsInUse()))
       return;
 
     skin = CServiceBroker::GetAppComponents().GetComponent<CApplicationSkinHandling>();
@@ -1059,7 +1063,7 @@ AddonPtr CAddonInstallJob::InstallAndRegister(const std::string& installFrom)
     return nullptr;
   }
 
-  if (!Install(installFrom, m_repo))
+  if (!Install(installFrom))
     return nullptr;
 
   AddonPtr installed;
@@ -1072,7 +1076,7 @@ AddonPtr CAddonInstallJob::InstallAndRegister(const std::string& installFrom)
   return installed;
 }
 
-bool CAddonInstallJob::Install(const std::string &installFrom, const RepositoryPtr& repo)
+bool CAddonInstallJob::InstallDependencies()
 {
   const auto& deps = m_addon->GetDependencies();
 
@@ -1119,15 +1123,15 @@ bool CAddonInstallJob::Install(const std::string &installFrom, const RepositoryP
       {
         // we have it but our version isn't good enough, or we don't have it and we need it
 
-        // dependency is already queued up for install - ::Install will fail
-        // instead we wait until the Job has finished. note that we
-        // recall install on purpose in case prior installation failed
+        // A dependency can itself be waiting for a synchronous skin callback.
+        // Only workers can wait for the job without blocking the GUI.
         if (CAddonInstaller::GetInstance().HasJob(addonID))
         {
-          while (CAddonInstaller::GetInstance().HasJob(addonID))
+          const bool onGuiThread = CServiceBroker::GetAppMessenger()->IsProcessThread();
+          while (!onGuiThread && CAddonInstaller::GetInstance().HasJob(addonID))
             KODI::TIME::Sleep(50ms);
 
-          if (!CServiceBroker::GetAddonMgr().IsAddonInstalled(addonID))
+          if (onGuiThread || !CServiceBroker::GetAddonMgr().IsAddonInstalled(addonID))
           {
             CLog::Log(LOGERROR, "CAddonInstallJob[{}]: failed to install dependency {}",
                       m_addon->ID(), addonID);
@@ -1145,7 +1149,7 @@ bool CAddonInstallJob::Install(const std::string &installFrom, const RepositoryP
           // we need to override "parentRepoId" if the passed in repo is valid.
 
           const std::string& parentRepoId =
-              m_addon->Origin().empty() && repo ? repo->ID() : m_addon->Origin();
+              m_addon->Origin().empty() && m_repo ? m_repo->ID() : m_addon->Origin();
 
           if (!addonRepos.FindDependency(addonID, parentRepoId, dependencyToInstall, repoForDep))
           {
@@ -1205,7 +1209,11 @@ bool CAddonInstallJob::Install(const std::string &installFrom, const RepositoryP
 
   SetText(g_localizeStrings.Get(24086));
   SetProgress(static_cast<unsigned int>(100.0 * (totalSteps - 1.0) / totalSteps));
+  return true;
+}
 
+bool CAddonInstallJob::Install(const std::string& installFrom)
+{
   CFilesystemInstaller fsInstaller;
   if (!fsInstaller.InstallToFilesystem(installFrom, m_addon->ID()))
   {

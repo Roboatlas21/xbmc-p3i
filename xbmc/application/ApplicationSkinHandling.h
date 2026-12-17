@@ -13,6 +13,7 @@
 #include <atomic>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 
 class CApplication;
@@ -62,11 +63,12 @@ protected:
  * \brief Called by the application main/render thread for processing
  *        operations belonging to the skin.
  */
-  void ProcessSkin() const;
+  void ProcessSkin();
 
   bool m_saveSkinOnUnloading = true;
   std::map<std::string, std::shared_ptr<std::atomic_bool>> m_updatingSkins;
   bool m_updateUnloadAnnounced{false};
+  std::optional<bool> m_pendingReloadConfirm;
   bool m_confirmSkinChange = true;
   bool m_ignoreSkinSettingChanges = false;
   IMsgTargetCallback* m_msgCb;

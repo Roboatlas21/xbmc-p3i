@@ -427,10 +427,9 @@ void CApplicationSkinHandling::BeginSkinUpdate(const std::string& id,
 
   // During video playback only LoadSkin can safely tear down the GUI after retiring the renderer.
   const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
-  if (!player || !player->IsPlayingVideo())
+  if (!m_updateUnloadAnnounced && (!player || !player->IsPlayingVideo()))
   {
-    if (!m_updateUnloadAnnounced)
-      CServiceBroker::GetAnnouncementManager()->Announce(ANNOUNCEMENT::GUI, "OnSkinUnloading");
+    CServiceBroker::GetAnnouncementManager()->Announce(ANNOUNCEMENT::GUI, "OnSkinUnloading");
     m_updateUnloadAnnounced = true;
     UnloadSkin();
   }
@@ -456,11 +455,20 @@ void CApplicationSkinHandling::ReloadSkin(bool confirm)
   const std::string oldSkin = g_SkinInfo->ID();
   const std::shared_ptr<CSettings> settings = CServiceBroker::GetSettingsComponent()->GetSettings();
   const std::string newSkin = settings->GetString(CSettings::SETTING_LOOKANDFEEL_SKIN);
+  m_pendingReloadConfirm.reset();
 
   // The old add-on can still be registered when the GUI finishes unloading it.
   if (m_updatingSkins.count(newSkin) != 0)
   {
     CLog::LogF(LOGDEBUG, "Skipping reload of {} while the skin is being updated", newSkin);
+    return;
+  }
+
+  // A Python window can pump messages while the installer is tearing down the GUI.
+  // Let ProcessSkin handle the last request once the callback has returned.
+  if (CServiceBroker::GetAppMessenger()->IsInSynchronousCallback())
+  {
+    m_pendingReloadConfirm = confirm;
     return;
   }
 
@@ -622,8 +630,11 @@ bool CApplicationSkinHandling::OnSettingChanged(const CSetting& setting)
   return true;
 }
 
-void CApplicationSkinHandling::ProcessSkin() const
+void CApplicationSkinHandling::ProcessSkin()
 {
+  if (m_pendingReloadConfirm)
+    ReloadSkin(*m_pendingReloadConfirm);
+
   if (g_SkinInfo != nullptr)
     g_SkinInfo->ProcessTimers();
 }
