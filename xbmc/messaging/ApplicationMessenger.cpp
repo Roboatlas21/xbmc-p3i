@@ -11,6 +11,7 @@
 #include "guilib/GUIMessage.h"
 #include "messaging/IMessageTarget.h"
 #include "threads/SingleLock.h"
+#include "utils/ScopeGuard.h"
 #include "utils/log.h"
 #include "windowing/GraphicContext.h"
 
@@ -188,7 +189,11 @@ bool CApplicationMessenger::SendCallback(std::function<void()> callback)
     return false;
 
   ThreadMessage message{TMSG_CALLBACK};
-  message.callback = std::move(callback);
+  message.callback = [this, callback = std::move(callback)] {
+    const UTILS::CScopeGuard<int, 0, void(int)> leave([this](int) { --m_syncCallbackDepth; }, 1);
+    ++m_syncCallbackDepth;
+    callback();
+  };
   return SendMsg(std::move(message), true) == 1;
 }
 
