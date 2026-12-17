@@ -1019,8 +1019,6 @@ AddonPtr CAddonInstallJob::InstallSkin(const std::string& installFrom)
   static std::atomic<uint64_t> latestUpdate{0};
   uint64_t updateId{0};
   std::shared_ptr<CApplicationSkinHandling> skin;
-  const auto id = m_addon->ID();
-  auto& addonMgr = CServiceBroker::GetAddonMgr();
   const auto messenger = CServiceBroker::GetAppMessenger();
 
   // Check the selection and start the update together on the GUI thread.
@@ -1030,17 +1028,17 @@ AddonPtr CAddonInstallJob::InstallSkin(const std::string& installFrom)
 
     skin = CServiceBroker::GetAppComponents().GetComponent<CApplicationSkinHandling>();
     updateId = ++latestUpdate;
-    skin->BeginSkinUpdate(id);
+    skin->BeginSkinUpdate(m_addon->ID());
   });
 
-  // If unloading threw, the original registration is intact. Only the GUI needs recovery.
-  const auto previous = ready && skin ? addonMgr.GetAddonInfo(id, AddonType::SKIN) : nullptr;
+  // A discarded or interrupted GUI callback must leave the installation intact.
   auto installed = ready ? InstallAndRegister(installFrom) : nullptr;
   if (!skin || updateId != latestUpdate)
     return installed;
 
-  if (ready && !installed && !addonMgr.RestoreSkin(id, previous))
-    CLog::Log(LOGWARNING, "Could not restore {} after a failed skin update", id);
+  // ReloadSkin handles ordinary failures. The default has no other skin to fall back to.
+  if (ready && !installed)
+    CServiceBroker::GetAddonMgr().RestoreDefaultSkin(m_addon->ID());
 
   // A retry may start before the GUI processes this completion.
   messenger->PostCallback([skin, updateId, failed = !installed] {

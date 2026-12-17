@@ -778,33 +778,26 @@ bool CAddonMgr::LoadAddon(const std::string& addonId,
   return LoadAddon(addonId, [&] { return FindAddon(addonId, origin, addonVersion); });
 }
 
-bool CAddonMgr::RestoreSkin(const std::string& id, const AddonInfoPtr& previous)
+void CAddonMgr::RestoreDefaultSkin(const std::string& id)
 {
-  // A directory scan can pick a backup with the same ID and version.
-  const auto restore = [&](const std::string& path, const AddonInfoPtr& original) {
-    if (!CFileUtils::Exists(URIUtils::AddFileToFolder(path, "addon.xml")))
-      return false;
-    const auto info = CAddonInfoBuilder::Generate(path);
-    if (!info || info->ID() != id || info->MainType() != AddonType::SKIN ||
-        (original && info->Version() != original->Version()))
-      return false;
-
-    const std::string origin = original ? original->Origin() : ORIGIN_SYSTEM;
-    return LoadAddon(id, [&] { return RegisterAddon(info, origin); });
-  };
-
-  if (previous && restore(previous->Path(), previous))
-    return true;
-
-  // If the default itself was being replaced, ReloadSkin needs its system copy registered.
   const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
   const auto skin = std::static_pointer_cast<const CSettingString>(
       settings->GetSetting(CSettings::SETTING_LOOKANDFEEL_SKIN));
   if (!skin || skin->GetDefault() != id)
-    return false;
+    return;
 
-  return restore("special://xbmc/addons/" + id, nullptr) ||
-         restore("special://xbmcbin/addons/" + id, nullptr);
+  // Use the bundled path directly. A backup may have the same ID and version.
+  for (const auto* root : {"special://xbmc/addons/", "special://xbmcbin/addons/"})
+  {
+    const std::string path = root + id;
+    if (!CFileUtils::Exists(path + "/addon.xml"))
+      continue;
+    const auto info = CAddonInfoBuilder::Generate(path);
+    if (info && info->ID() == id && info->MainType() == AddonType::SKIN &&
+        LoadAddon(id, [&] { return RegisterAddon(info, ORIGIN_SYSTEM); }))
+      return;
+  }
+  CLog::Log(LOGERROR, "Could not restore bundled default skin {}", id);
 }
 
 bool CAddonMgr::LoadAddon(const std::string& addonId, const std::function<bool()>& registerAddon)
