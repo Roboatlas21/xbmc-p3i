@@ -22,6 +22,7 @@
 #include "application/Application.h"
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPlayer.h"
+#include "application/ApplicationPowerHandling.h"
 #include "dialogs/GUIDialogButtonMenu.h"
 #include "dialogs/GUIDialogKaiToast.h"
 #include "dialogs/GUIDialogSubMenu.h"
@@ -193,15 +194,16 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
   // Neither can restore an initialized main window, even if Home remains in history.
   if (!m_bInitializing && currentWindowID != WINDOW_INVALID)
   {
-    const auto* previousWindow =
-        CServiceBroker::GetGUI()->GetWindowManager().GetWindow(currentWindowID);
+    auto& windowManager = CServiceBroker::GetGUI()->GetWindowManager();
+    const auto* previousWindow = windowManager.GetWindow(currentWindowID);
     if (!previousWindow || previousWindow->IsDialog())
     {
+      const int fallback = windowManager.GetSkinReloadFallback();
       CLog::Log(
           LOGWARNING,
-          "Previous window {} is unavailable or is now a dialog after skin load; activating Home",
-          currentWindowID);
-      currentWindowID = WINDOW_HOME;
+          "Previous window {} is unavailable or is now a dialog after skin load; activating {}",
+          currentWindowID, fallback);
+      currentWindowID = fallback;
       currentFocusedControlID = -1;
     }
   }
@@ -231,8 +233,9 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
     const int activeWindow = windowManager.GetActiveWindow();
     if (activeWindow == WINDOW_INVALID || !windowManager.GetWindow(activeWindow))
     {
-      CLog::Log(LOGWARNING, "Skin load left no valid active window; activating Home");
-      windowManager.ActivateWindow(WINDOW_HOME);
+      const int fallback = windowManager.GetSkinReloadFallback();
+      CLog::Log(LOGWARNING, "Skin load left no valid active window; activating {}", fallback);
+      windowManager.ActivateWindow(fallback);
     }
   }
 
@@ -255,6 +258,14 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
   if (appPlayer)
     appPlayer->FinishSkinReload(reload, true);
 
+  if (m_restoreScreenSaverDialog)
+  {
+    m_restoreScreenSaverDialog = false;
+    const auto appPower = components.GetComponent<CApplicationPowerHandling>();
+    if (appPower && appPower->IsInScreenSaver())
+      CServiceBroker::GetGUI()->GetWindowManager().ActivateWindow(WINDOW_SCREENSAVER);
+  }
+
   return true;
 }
 
@@ -275,6 +286,10 @@ void CApplicationSkinHandling::UnloadSkin()
   if (gui)
   {
     gui->GetAudioManager().Enable(false);
+
+    // Updates unload twice. The second unload sees the dialog already closed.
+    if (gui->GetWindowManager().IsWindowActive(WINDOW_SCREENSAVER))
+      m_restoreScreenSaverDialog = true;
 
     gui->GetWindowManager().DeInitialize();
     if (auto textureCache = CServiceBroker::GetTextureCache())

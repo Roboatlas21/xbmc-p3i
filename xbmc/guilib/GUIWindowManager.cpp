@@ -1910,6 +1910,19 @@ int CGUIWindowManager::GetActiveWindow() const
   return WINDOW_INVALID;
 }
 
+int CGUIWindowManager::GetSkinReloadFallback() const
+{
+  std::unique_lock<CCriticalSection> lock(CServiceBroker::GetWinSystem()->GetGfxContext());
+  const auto login = std::find(m_windowHistory.begin(), m_windowHistory.end(), WINDOW_LOGIN_SCREEN);
+  if (login == m_windowHistory.end())
+    return WINDOW_HOME;
+
+  // A missing custom window may have been opened from Login or a window above it.
+  const int activeWindow = GetActiveWindow();
+  const auto* window = GetWindow(activeWindow);
+  return window && !window->IsDialog() ? activeWindow : WINDOW_LOGIN_SCREEN;
+}
+
 int CGUIWindowManager::GetActiveWindowOrDialog() const
 {
   // if there is a dialog active get the dialog id instead
@@ -2016,22 +2029,16 @@ void CGUIWindowManager::AddToWindowHistory(int newWindowID)
 
 void CGUIWindowManager::RemoveFromWindowHistory(int windowID)
 {
-  std::deque<int> history = m_windowHistory;
+  const auto window = std::find(m_windowHistory.begin(), m_windowHistory.end(), windowID);
+  if (window == m_windowHistory.end())
+    return;
 
-  // pop windows from stack until we found the window
-  while (!history.empty())
-  {
-    if (history.back() == windowID)
-      break;
-    history.pop_back();
-  }
-
-  // found window in history
-  if (!history.empty())
-  {
-    history.pop_back(); // remove window from stack
-    m_windowHistory.swap(history);
-  }
+  // Unloading a skin must not dismiss the login screen or windows opened from it.
+  const auto login = std::find(m_windowHistory.begin(), m_windowHistory.end(), WINDOW_LOGIN_SCREEN);
+  if (window < login)
+    m_windowHistory.erase(window, login);
+  else
+    m_windowHistory.erase(window);
 }
 
 bool CGUIWindowManager::IsModalDialogTopmost(int id) const
