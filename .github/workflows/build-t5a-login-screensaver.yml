@@ -203,6 +203,21 @@ jobs:
           (cd .. && sha256sum CoreELEC/build.*/toolchain/bin/armv8a-libreelec-linux-gnueabihf-g++ > "$RUNNER_TEMP/t5a-compiler.sha256")
           ./scripts/clean kodi
 
+      - name: Use the installed T5a add-ons for this binary-only build
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Only kodi.bin is distributed. The running T5a image supplies these add-ons.
+          recipe=CoreELEC/projects/Amlogic-ce/packages/mediacenter/kodi/package.mk
+          test "$(grep -c '^  install_remote_addon ' "$recipe")" = 3
+          sed -i -e '/^  DONTPANIC_FILE=/d' -e '/^  P3I_FILE=/d' -e '/^  P3I_SB_VERSION=/d' \
+            -e '/^  install_remote_addon repository\.dontpanic /d' \
+            -e '/^  install_remote_addon repository\.p3i /d' \
+            -e '/^  install_remote_addon service\.p3i\.sb /d' "$recipe"
+          test "$(grep -c '^  install_remote_addon ' "$recipe")" = 0
+          grep -Fq 'debug_strip ${INSTALL}/usr/lib/kodi/kodi.bin' "$recipe"
+          bash -n "$recipe"
+
       - name: Compile kodi and its dependencies
         id: compile
         shell: bash
@@ -260,6 +275,7 @@ jobs:
             echo "KodiBase=25b17aac6169968cb6bb39be6ef3a0e274aff205"
             echo "KodiPatched=c1c273325f5941e430468bac936faf128ebbc584"
             echo "KodiBranch=fix/t5a-preserve-login-and-screensaver-v3"
+            echo "AddonSource=Installed T5a image (kodi.bin only)"
             echo "ToolchainCache=${{ steps.deps.outputs.cache-matched-key }}"
             echo "CompilerCache=${{ steps.cc.outputs.cache-matched-key }}"
             echo "Run=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
