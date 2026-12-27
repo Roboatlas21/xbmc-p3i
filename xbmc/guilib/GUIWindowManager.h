@@ -263,9 +263,8 @@ private:
   void AddToWindowHistory(int newWindowID);
 
   /*!
-   \brief Check if the given window id is in the window history, and if so, remove this
-    window and all overlying windows from the history so that we always have a predictable
-    "Back" behaviour for each window.
+   \brief Remove a custom window and discard overlying history up to the login screen.
+    Above the login screen, remove only the custom window.
 
    \param windowID the window id to remove from the window history
    */

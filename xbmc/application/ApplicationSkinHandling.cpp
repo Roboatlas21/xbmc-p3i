@@ -22,6 +22,7 @@
 #include "application/Application.h"
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPlayer.h"
+#include "application/ApplicationPowerHandling.h"
 #include "dialogs/GUIDialogButtonMenu.h"
 #include "dialogs/GUIDialogKaiToast.h"
 #include "dialogs/GUIDialogSubMenu.h"
@@ -255,6 +256,14 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
   if (appPlayer)
     appPlayer->FinishSkinReload(reload, true);
 
+  if (m_restoreScreenSaverDialog)
+  {
+    m_restoreScreenSaverDialog = false;
+    const auto appPower = components.GetComponent<CApplicationPowerHandling>();
+    if (appPower && appPower->IsInScreenSaver())
+      CServiceBroker::GetGUI()->GetWindowManager().ActivateWindow(WINDOW_SCREENSAVER);
+  }
+
   return true;
 }
 
@@ -275,6 +284,10 @@ void CApplicationSkinHandling::UnloadSkin()
   if (gui)
   {
     gui->GetAudioManager().Enable(false);
+
+    // Updates unload twice. The second unload sees the dialog already closed.
+    if (gui->GetWindowManager().IsWindowActive(WINDOW_SCREENSAVER))
+      m_restoreScreenSaverDialog = true;
 
     gui->GetWindowManager().DeInitialize();
     if (auto textureCache = CServiceBroker::GetTextureCache())
