@@ -22,6 +22,7 @@
 #include "application/Application.h"
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPlayer.h"
+#include "application/ApplicationPowerHandling.h"
 #include "dialogs/GUIDialogButtonMenu.h"
 #include "dialogs/GUIDialogKaiToast.h"
 #include "dialogs/GUIDialogSubMenu.h"
@@ -189,19 +190,15 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
   lock.unlock();
 
   // restore active window
-  // The previous window may be missing or its ID may now identify a dialog.
-  // Neither can restore an initialized main window, even if Home remains in history.
   if (!m_bInitializing && currentWindowID != WINDOW_INVALID)
   {
-    const auto* previousWindow =
-        CServiceBroker::GetGUI()->GetWindowManager().GetWindow(currentWindowID);
-    if (!previousWindow || previousWindow->IsDialog())
+    auto& windowManager = CServiceBroker::GetGUI()->GetWindowManager();
+    const int target = windowManager.PrepareSkinReloadWindow(currentWindowID);
+    if (target != currentWindowID)
     {
-      CLog::Log(
-          LOGWARNING,
-          "Previous window {} is unavailable or is now a dialog after skin load; activating Home",
-          currentWindowID);
-      currentWindowID = WINDOW_HOME;
+      CLog::Log(LOGWARNING, "Cannot restore window {} after skin load; activating {}",
+                currentWindowID, target);
+      currentWindowID = target;
       currentFocusedControlID = -1;
     }
   }
@@ -213,7 +210,7 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
     if (currentFocusedControlID != -1)
     {
       CGUIWindow* pWindow = CServiceBroker::GetGUI()->GetWindowManager().GetWindow(currentWindowID);
-      if (pWindow && pWindow->HasSaveLastControl())
+      if (pWindow && pWindow->IsWindowRunning() && pWindow->HasSaveLastControl())
       {
         CGUIMessage msg(GUI_MSG_SETFOCUS, currentWindowID, currentFocusedControlID, 0);
         pWindow->OnMessage(msg);
@@ -221,18 +218,19 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
     }
   }
 
-  // Runtime skin loads can follow a separate UnloadSkin() during an in-use skin update.
-  // If unloading removed the last custom window from history, make sure the new skin does
-  // not come up with WINDOW_INVALID as its active window. Initial startup handles its own
-  // splash/start window and is intentionally left unchanged.
+  // A skin update can remove the last custom window. Cancelling a code prompt
+  // can also leave a window in history that never reopened.
   if (!m_bInitializing)
   {
     auto& windowManager = CServiceBroker::GetGUI()->GetWindowManager();
+    const bool hasLogin = windowManager.HasWindowInHistory(WINDOW_LOGIN_SCREEN);
     const int activeWindow = windowManager.GetActiveWindow();
-    if (activeWindow == WINDOW_INVALID || !windowManager.GetWindow(activeWindow))
+    const auto* window = windowManager.GetWindow(activeWindow);
+    if (!window || (hasLogin && !window->IsWindowRunning()))
     {
-      CLog::Log(LOGWARNING, "Skin load left no valid active window; activating Home");
-      windowManager.ActivateWindow(WINDOW_HOME);
+      const int fallback = hasLogin ? WINDOW_LOGIN_SCREEN : WINDOW_HOME;
+      CLog::Log(LOGWARNING, "Skin load left no valid active window; activating {}", fallback);
+      windowManager.ActivateWindow(fallback);
     }
   }
 
@@ -255,6 +253,14 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
   if (appPlayer)
     appPlayer->FinishSkinReload(reload, true);
 
+  if (m_restoreScreenSaverDialog)
+  {
+    m_restoreScreenSaverDialog = false;
+    const auto appPower = components.GetComponent<CApplicationPowerHandling>();
+    if (appPower && appPower->IsInScreenSaver())
+      CServiceBroker::GetGUI()->GetWindowManager().ActivateWindow(WINDOW_SCREENSAVER);
+  }
+
   return true;
 }
 
@@ -275,6 +281,10 @@ void CApplicationSkinHandling::UnloadSkin()
   if (gui)
   {
     gui->GetAudioManager().Enable(false);
+
+    // Updates unload twice. The second unload sees the dialog already closed.
+    if (gui->GetWindowManager().IsWindowActive(WINDOW_SCREENSAVER))
+      m_restoreScreenSaverDialog = true;
 
     gui->GetWindowManager().DeInitialize();
     if (auto textureCache = CServiceBroker::GetTextureCache())
