@@ -1,4 +1,4 @@
-name: T5a release ARM32 login and screensaver v7
+name: T5a release ARM32 login and screensaver v8
 
 on:
   push:
@@ -42,7 +42,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Roboatlas21/xbmc-p3i
-          ref: 890ab51a36c33567e6adcc11afbf3a4998ba2bbf
+          ref: 94ce9b91c52cd775c62bb57730fc8e405ff2dbd4
           path: CoreELEC/sources/kodi/xbmc-local
           fetch-depth: 5
           persist-credentials: false
@@ -154,9 +154,9 @@ jobs:
           set -euo pipefail
           test "$(git -C CoreELEC rev-parse HEAD)" = "bff72dc5c883febcbc19ad4c363671564935bd31"
           cd CoreELEC/sources/kodi/xbmc-local
-          test "$(git rev-parse HEAD)" = "890ab51a36c33567e6adcc11afbf3a4998ba2bbf"
+          test "$(git rev-parse HEAD)" = "94ce9b91c52cd775c62bb57730fc8e405ff2dbd4"
           test "$(git show -s --format=%P HEAD)" = "25b17aac6169968cb6bb39be6ef3a0e274aff205"
-          test "$(git rev-parse HEAD^{tree})" = "e0b6bdb05ac225b64ea81e7646a2ef28a2c3aa2e"
+          test "$(git rev-parse HEAD^{tree})" = "558395e193dd1649d208293b548ac42e53327c9c"
           git diff --check HEAD^ HEAD
           git diff --stat HEAD^ HEAD
 
@@ -273,8 +273,8 @@ jobs:
             echo "KodiRelease=T5a_20261226013659"
             echo "CoreELEC=$(git -C CoreELEC rev-parse HEAD)"
             echo "KodiBase=25b17aac6169968cb6bb39be6ef3a0e274aff205"
-            echo "KodiPatched=890ab51a36c33567e6adcc11afbf3a4998ba2bbf"
-            echo "KodiBranch=fix/t5a-preserve-login-and-screensaver-v7"
+            echo "KodiPatched=94ce9b91c52cd775c62bb57730fc8e405ff2dbd4"
+            echo "KodiBranch=fix/t5a-preserve-login-and-screensaver-v8"
             echo "AddonSource=Installed T5a image (kodi.bin only)"
             echo "ToolchainCache=${{ steps.deps.outputs.cache-matched-key }}"
             echo "CompilerCache=${{ steps.cc.outputs.cache-matched-key }}"
@@ -291,7 +291,7 @@ jobs:
       - name: Upload patched Kodi binary
         uses: actions/upload-artifact@v4
         with:
-          name: kodi-t5a-login-screensaver-arm32-v7
+          name: kodi-t5a-login-screensaver-arm32-v8
           path: |
             artifact/kodi.bin
             artifact/build-info.txt
