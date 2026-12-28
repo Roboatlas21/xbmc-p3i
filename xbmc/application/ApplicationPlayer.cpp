@@ -1143,6 +1143,12 @@ void CApplicationPlayer::FinishSkinReload(SkinReloadState& state, bool skinLoade
   if (!IsSkinReloadCurrent(state))
     return;
 
+  // The game menu can resume playback during window activation.
+  const auto resume = [&]()
+  {
+    if (IsSkinReloadCurrent(state) && state.resumePlayback && (!original->HasGame() || IsPaused()))
+      original->Pause();
+  };
   try
   {
     if (skinLoaded && restore)
@@ -1150,13 +1156,11 @@ void CApplicationPlayer::FinishSkinReload(SkinReloadState& state, bool skinLoade
   }
   catch (...)
   {
-    if (IsSkinReloadCurrent(state) && state.resumePlayback)
-      original->Pause();
+    resume();
     throw;
   }
   // Either callback can reenter playback management. Never pause a replacement.
-  if (IsSkinReloadCurrent(state) && state.resumePlayback)
-    original->Pause();
+  resume();
 }
 
 void CApplicationPlayer::SetRenderViewMode(int mode, float zoom, float par, float shift, bool stretch)
