@@ -117,6 +117,7 @@ public:
   // A stop waits for the close of the player. Only the main thread sees the
   // waiting stop.
   bool IsStopPending() const;
+  bool IsOpeningStackPart() const;
 
   bool CreateGUI();
   bool InitWindow(RESOLUTION res = RES_INVALID);

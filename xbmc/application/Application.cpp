@@ -2804,6 +2804,12 @@ void CApplication::EndOpen(uint64_t intent)
     PlaybackCleanup();
 }
 
+bool CApplication::IsOpeningStackPart() const
+{
+  return m_stackPartOpen.intent &&
+         !GetComponent<CApplicationPlayer>()->OpenSuperseded(m_stackPartOpen.intent);
+}
+
 bool CApplication::PlayStackPart(int part, CFileItem item)
 {
   const auto appPlayer = GetComponent<CApplicationPlayer>();
@@ -3137,6 +3143,7 @@ bool CApplication::StartPlayback(CFileItem item,
       appPlayer->OnPlaybackStopped();
     int previousMsgsIgnoredByNewPlaying[] = {
       GUI_MSG_PLAYBACK_STARTED,
+      GUI_MSG_PLAYBACK_AVSTARTED,
       GUI_MSG_PLAYLIST_CHANGED,
       GUI_MSG_PLAYLISTPLAYER_STOPPED,
       GUI_MSG_PLAYLISTPLAYER_STARTED,
