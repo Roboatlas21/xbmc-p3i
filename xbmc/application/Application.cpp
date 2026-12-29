@@ -3137,6 +3137,7 @@ bool CApplication::StartPlayback(CFileItem item,
       appPlayer->OnPlaybackStopped();
     int previousMsgsIgnoredByNewPlaying[] = {
       GUI_MSG_PLAYBACK_STARTED,
+      GUI_MSG_PLAYBACK_AVSTARTED,
       GUI_MSG_PLAYLIST_CHANGED,
       GUI_MSG_PLAYLISTPLAYER_STOPPED,
       GUI_MSG_PLAYLISTPLAYER_STARTED,

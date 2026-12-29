@@ -209,12 +209,15 @@ public:
 
   void SendThreadMessage(CGUIMessage& message, int window = 0);
   void DispatchThreadMessages();
+  bool HasDeferredPlaybackStop();
   // method to removed queued messages with message id in the requested message id list.
   // pMessageIDList: point to first integer of a 0 ends integer array.
   int RemoveThreadMessageByMessageIds(int *pMessageIDList);
   void AddMsgTarget( IMsgTargetCallback* pMsgTarget );
   void RemoveMsgTarget(IMsgTargetCallback* pMsgTarget);
   int GetActiveWindow() const;
+  bool HasWindowInHistory(int windowID) const;
+  int PrepareSkinReloadWindow(int windowID, bool allowPlaybackGap);
   int GetActiveWindowOrDialog() const;
   bool HasModalDialog(bool ignoreClosing) const;
   bool HasVisibleModalDialog() const;
@@ -263,9 +266,8 @@ private:
   void AddToWindowHistory(int newWindowID);
 
   /*!
-   \brief Check if the given window id is in the window history, and if so, remove this
-    window and all overlying windows from the history so that we always have a predictable
-    "Back" behaviour for each window.
+   \brief Remove a custom window and discard overlying history up to the login screen.
+    Above the login screen, remove only the custom window.
 
    \param windowID the window id to remove from the window history
    */

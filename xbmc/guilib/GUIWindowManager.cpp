@@ -15,6 +15,7 @@
 #include "GUILargeTextureManager.h"
 #include "GUIPassword.h"
 #include "GUITexture.h"
+#include "GUIUserMessages.h"
 #include "ServiceBroker.h"
 #include "WindowIDs.h"
 #include "addons/Skin.h"
@@ -168,6 +169,31 @@
 using namespace KODI;
 using namespace PVR;
 using namespace PERIPHERALS;
+
+namespace
+{
+bool PrepareWindowAboveLogin(CGUIWindow* window, bool allowPlaybackGap = false)
+{
+  if (!window || window->IsDialog() || !window->CanBeActivated())
+    return false;
+
+  // Playback can stop during a skin reload or while another window is open.
+  const int id = window->GetID();
+  const auto appPlayer = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  const bool betweenItems =
+      allowPlaybackGap && !appPlayer->IsPlayingVideo() && !appPlayer->IsPlayingAudio();
+  if (id == WINDOW_FULLSCREEN_VIDEO && !betweenItems &&
+      (!appPlayer->IsPlayingVideo() || appPlayer->IsPlayingGame()))
+    return false;
+  if (id == WINDOW_FULLSCREEN_GAME && !appPlayer->IsPlayingGame())
+    return false;
+  if (id == WINDOW_VISUALISATION && !betweenItems && !appPlayer->IsPlayingAudio())
+    return false;
+
+  // A window above Login can outlive its layout in the replacement skin.
+  return window->GetProperty("xmlfile").asString().empty() || window->Initialize();
+}
+} // namespace
 
 CGUIWindowManager::CGUIWindowManager()
 {
@@ -742,10 +768,23 @@ void CGUIWindowManager::PreviousWindow()
     }
     return;
   }
-  m_windowHistory.pop_back();
-  int previousWindow = GetActiveWindow();
-  m_windowHistory.emplace_back(currentWindow);
 
+  if (m_initialized && currentWindow != WINDOW_LOGIN_SCREEN &&
+      HasWindowInHistory(WINDOW_LOGIN_SCREEN))
+  {
+    // Check retained windows as Back reaches them, without loading inactive windows on reload.
+    while (m_windowHistory.size() > 2)
+    {
+      const int id = m_windowHistory[m_windowHistory.size() - 2];
+      auto* window = GetWindow(id);
+      // Settings categories share a window. Close it before reloading its controls.
+      if (id == WINDOW_LOGIN_SCREEN || window == pCurrentWindow || PrepareWindowAboveLogin(window))
+        break;
+      m_windowHistory.erase(m_windowHistory.end() - 2);
+    }
+  }
+
+  const int previousWindow = m_windowHistory[m_windowHistory.size() - 2];
   CGUIWindow *pNewWindow = GetWindow(previousWindow);
   if (!pNewWindow)
   {
@@ -1831,6 +1870,14 @@ void CGUIWindowManager::DispatchThreadMessages()
   const std::uint64_t lastSequence = m_threadMessageSequence;
   while (!m_threadMessages.empty() && m_threadMessages.front().sequence <= lastSequence)
   {
+    // A skin update temporarily removes the application and playlist message targets.
+    const int msgType = m_threadMessages.front().message->GetMessage();
+    if (!m_initialized && !m_threadMessages.front().window &&
+        (msgType == GUI_MSG_PLAYBACK_ENDED || msgType == GUI_MSG_PLAYBACK_STOPPED ||
+         msgType == GUI_MSG_PLAYBACK_STARTED || msgType == GUI_MSG_PLAYBACK_AVSTARTED ||
+         msgType == GUI_MSG_QUEUE_NEXT_ITEM))
+      break;
+
     // pop up one message per time to make messages be processed by order.
     // this will ensure rule No.2 & No.3
     QueuedMessage queued = std::move(m_threadMessages.front());
@@ -1840,7 +1887,6 @@ void CGUIWindowManager::DispatchThreadMessages()
     // Only deduplicate label/text messages where the final value wins
     // GUI_MSG_ITEM_SELECT is excluded because param1 specifies which item,
     // and skipping intermediate selections could lose important state changes
-    const int msgType = queued.message->GetMessage();
     if (msgType == GUI_MSG_LABEL_SET || msgType == GUI_MSG_LABEL2_SET ||
         msgType == GUI_MSG_SET_TEXT)
     {
@@ -1867,6 +1913,21 @@ void CGUIWindowManager::DispatchThreadMessages()
 
     lock.lock();
   }
+}
+
+bool CGUIWindowManager::HasDeferredPlaybackStop()
+{
+  if (m_initialized)
+    return false;
+
+  std::unique_lock<CCriticalSection> lock(m_critSection);
+  return std::any_of(m_threadMessages.begin(), m_threadMessages.end(),
+                     [](const QueuedMessage& msg)
+                     {
+                       const int id = msg.message->GetMessage();
+                       return !msg.window &&
+                              (id == GUI_MSG_PLAYBACK_STOPPED || id == GUI_MSG_PLAYBACK_ENDED);
+                     });
 }
 
 int CGUIWindowManager::RemoveThreadMessageByMessageIds(int *pMessageIDList)
@@ -1908,6 +1969,40 @@ int CGUIWindowManager::GetActiveWindow() const
   if (!m_windowHistory.empty())
     return m_windowHistory.back();
   return WINDOW_INVALID;
+}
+
+bool CGUIWindowManager::HasWindowInHistory(int windowID) const
+{
+  std::unique_lock<CCriticalSection> lock(CServiceBroker::GetWinSystem()->GetGfxContext());
+  return std::find(m_windowHistory.begin(), m_windowHistory.end(), windowID) !=
+         m_windowHistory.end();
+}
+
+int CGUIWindowManager::PrepareSkinReloadWindow(int windowID, bool allowPlaybackGap)
+{
+  std::unique_lock<CCriticalSection> lock(CServiceBroker::GetWinSystem()->GetGfxContext());
+
+  // The previous window may be missing or its ID may now identify a dialog.
+  // Neither can restore an initialized main window, even if Home remains in history.
+  auto* window = GetWindow(windowID);
+  if (!HasWindowInHistory(WINDOW_LOGIN_SCREEN))
+    return window && !window->IsDialog() ? windowID : WINDOW_HOME;
+
+  if (windowID == WINDOW_LOGIN_SCREEN ||
+      PrepareWindowAboveLogin(window, allowPlaybackGap && windowID == GetActiveWindow()))
+    return windowID;
+
+  // Activating the nearest usable window trims the history back to it.
+  for (auto it = m_windowHistory.rbegin(); it != m_windowHistory.rend(); ++it)
+  {
+    const int id = *it;
+    if (id == WINDOW_LOGIN_SCREEN)
+      break;
+    if (id != windowID && PrepareWindowAboveLogin(GetWindow(id)))
+      return id;
+  }
+
+  return WINDOW_LOGIN_SCREEN;
 }
 
 int CGUIWindowManager::GetActiveWindowOrDialog() const
@@ -2016,22 +2111,16 @@ void CGUIWindowManager::AddToWindowHistory(int newWindowID)
 
 void CGUIWindowManager::RemoveFromWindowHistory(int windowID)
 {
-  std::deque<int> history = m_windowHistory;
+  const auto window = std::find(m_windowHistory.begin(), m_windowHistory.end(), windowID);
+  if (window == m_windowHistory.end())
+    return;
 
-  // pop windows from stack until we found the window
-  while (!history.empty())
-  {
-    if (history.back() == windowID)
-      break;
-    history.pop_back();
-  }
-
-  // found window in history
-  if (!history.empty())
-  {
-    history.pop_back(); // remove window from stack
-    m_windowHistory.swap(history);
-  }
+  // Unloading a skin must not dismiss the login screen or windows opened from it.
+  const auto login = std::find(m_windowHistory.begin(), m_windowHistory.end(), WINDOW_LOGIN_SCREEN);
+  if (window < login)
+    m_windowHistory.erase(window, login);
+  else
+    m_windowHistory.erase(window);
 }
 
 bool CGUIWindowManager::IsModalDialogTopmost(int id) const
