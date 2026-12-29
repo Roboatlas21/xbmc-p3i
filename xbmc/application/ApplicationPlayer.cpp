@@ -99,8 +99,16 @@ void CApplicationPlayer::ContinueClose()
     return;
   if (!m_closeAcknowledged)
     m_closeAcknowledged = original->CloseFile();
-  if (!m_closeAcknowledged || m_waitForPlaybackStop)
+  if (!m_closeAcknowledged)
     return;
+  if (m_waitForPlaybackStop)
+  {
+    // A script waiting for Stop may be responsible for reloading the skin.
+    auto* gui = CServiceBroker::GetGUI();
+    if ((!m_shutdown && m_closeCompletionEvents.empty()) || !gui ||
+        !gui->GetWindowManager().HasDeferredPlaybackStop())
+      return;
+  }
 
   {
     std::unique_lock<CCriticalSection> lock(m_playerLock);

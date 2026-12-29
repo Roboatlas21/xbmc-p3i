@@ -1915,6 +1915,21 @@ void CGUIWindowManager::DispatchThreadMessages()
   }
 }
 
+bool CGUIWindowManager::HasDeferredPlaybackStop()
+{
+  if (m_initialized)
+    return false;
+
+  std::unique_lock<CCriticalSection> lock(m_critSection);
+  return std::any_of(m_threadMessages.begin(), m_threadMessages.end(),
+                     [](const QueuedMessage& msg)
+                     {
+                       const int id = msg.message->GetMessage();
+                       return !msg.window &&
+                              (id == GUI_MSG_PLAYBACK_STOPPED || id == GUI_MSG_PLAYBACK_ENDED);
+                     });
+}
+
 int CGUIWindowManager::RemoveThreadMessageByMessageIds(int *pMessageIDList)
 {
   std::unique_lock<CCriticalSection> lock(m_critSection);
