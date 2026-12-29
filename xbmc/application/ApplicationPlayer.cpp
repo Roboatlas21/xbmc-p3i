@@ -99,8 +99,16 @@ void CApplicationPlayer::ContinueClose()
     return;
   if (!m_closeAcknowledged)
     m_closeAcknowledged = original->CloseFile();
-  if (!m_closeAcknowledged || m_waitForPlaybackStop)
+  if (!m_closeAcknowledged)
     return;
+  if (m_waitForPlaybackStop)
+  {
+    // A script waiting for Stop may be responsible for reloading the skin.
+    auto* gui = CServiceBroker::GetGUI();
+    if ((!m_shutdown && m_closeCompletionEvents.empty()) || !gui ||
+        !gui->GetWindowManager().HasDeferredPlaybackStop())
+      return;
+  }
 
   {
     std::unique_lock<CCriticalSection> lock(m_playerLock);
@@ -1143,6 +1151,12 @@ void CApplicationPlayer::FinishSkinReload(SkinReloadState& state, bool skinLoade
   if (!IsSkinReloadCurrent(state))
     return;
 
+  // The game menu can resume playback during window activation.
+  const auto resume = [&]()
+  {
+    if (IsSkinReloadCurrent(state) && state.resumePlayback && (!original->HasGame() || IsPaused()))
+      original->Pause();
+  };
   try
   {
     if (skinLoaded && restore)
@@ -1150,13 +1164,11 @@ void CApplicationPlayer::FinishSkinReload(SkinReloadState& state, bool skinLoade
   }
   catch (...)
   {
-    if (IsSkinReloadCurrent(state) && state.resumePlayback)
-      original->Pause();
+    resume();
     throw;
   }
   // Either callback can reenter playback management. Never pause a replacement.
-  if (IsSkinReloadCurrent(state) && state.resumePlayback)
-    original->Pause();
+  resume();
 }
 
 void CApplicationPlayer::SetRenderViewMode(int mode, float zoom, float par, float shift, bool stretch)
