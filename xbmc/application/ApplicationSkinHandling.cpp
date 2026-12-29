@@ -22,6 +22,8 @@
 #include "application/Application.h"
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPlayer.h"
+#include "application/ApplicationPowerHandling.h"
+#include "application/ApplicationStackHelper.h"
 #include "dialogs/GUIDialogButtonMenu.h"
 #include "dialogs/GUIDialogKaiToast.h"
 #include "dialogs/GUIDialogSubMenu.h"
@@ -37,6 +39,7 @@
 #include "interfaces/AnnouncementManager.h"
 #include "messaging/ApplicationMessenger.h"
 #include "messaging/helpers/DialogHelper.h"
+#include "playlists/PlayList.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "settings/SkinSettings.h"
@@ -49,6 +52,44 @@
 #include "video/dialogs/GUIDialogFullScreenInfo.h"
 
 using namespace KODI::MESSAGING;
+
+namespace
+{
+bool AllowPlaybackGap(int windowID, bool reloading, const CApplicationPlayer& appPlayer)
+{
+  if (windowID != WINDOW_FULLSCREEN_VIDEO && windowID != WINDOW_VISUALISATION)
+    return false;
+  if (appPlayer.StopRequested())
+    return false;
+  if (windowID == WINDOW_FULLSCREEN_VIDEO &&
+      (g_application.IsOpeningStackPart() || appPlayer.IsPlayingOpenedVideo() ||
+       appPlayer.HasPendingVideoOpen()))
+    return true;
+
+  const auto& playlist = CServiceBroker::GetPlaylistPlayer();
+  const auto playlistId = playlist.GetCurrentPlaylist();
+  if (!reloading && !appPlayer.HasCurrentOpen())
+  {
+    // An explicit open supersedes the queued end on p3i.
+    if (appPlayer.OpenRequested() ||
+        !CServiceBroker::GetGUI()->GetWindowManager().HasPendingPlaybackEnd())
+      return false;
+
+    const auto stack = CServiceBroker::GetAppComponents().GetComponent<CApplicationStackHelper>();
+    if (stack->IsPlayingRegularStack() && stack->HasNextStackPartFileItem())
+      return windowID == WINDOW_FULLSCREEN_VIDEO;
+
+    const int next = playlist.GetNextItemIdx(1);
+    const auto& items = playlist.GetPlaylist(playlistId);
+    if (next < 0 || next >= items.size() || items.GetPlayable() <= 0)
+      return false;
+  }
+
+  if (windowID == WINDOW_FULLSCREEN_VIDEO)
+    return playlistId == PLAYLIST::TYPE_VIDEO && playlist.HasPlayedFirstFile();
+  return reloading || playlistId == PLAYLIST::TYPE_MUSIC;
+}
+} // namespace
 
 CApplicationSkinHandling::CApplicationSkinHandling(IMsgTargetCallback* msgCb,
                                                    IWindowManagerCallback* wCb,
@@ -90,16 +131,15 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
   {
     if (!appPlayer->BeginSkinReload(reload))
       return false; // A pending/failed retirement does not authorize skin teardown.
-    if (CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow() == WINDOW_FULLSCREEN_VIDEO)
+    auto& windowManager = CServiceBroker::GetGUI()->GetWindowManager();
+    const int activeWindow = windowManager.GetActiveWindow();
+    // Opening Home would discard Login and the windows above it from history.
+    if ((activeWindow == WINDOW_FULLSCREEN_VIDEO || activeWindow == WINDOW_FULLSCREEN_GAME) &&
+        !windowManager.HasWindowInHistory(WINDOW_LOGIN_SCREEN))
     {
-      CServiceBroker::GetGUI()->GetWindowManager().ActivateWindow(WINDOW_HOME);
-      previousRenderingState = RENDERING_STATE::VIDEO;
-    }
-    else if (CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow() ==
-             WINDOW_FULLSCREEN_GAME)
-    {
-      CServiceBroker::GetGUI()->GetWindowManager().ActivateWindow(WINDOW_HOME);
-      previousRenderingState = RENDERING_STATE::GAME;
+      windowManager.ActivateWindow(WINDOW_HOME);
+      previousRenderingState =
+          activeWindow == WINDOW_FULLSCREEN_VIDEO ? RENDERING_STATE::VIDEO : RENDERING_STATE::GAME;
     }
   }
 
@@ -116,6 +156,8 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
       currentFocusedControlID = pWindow->GetFocusedControlID();
   }
 
+  // p3i keeps g_SkinInfo after an update unloads the window manager.
+  const bool reloading = CServiceBroker::GetGUI()->GetWindowManager().Initialized();
   UnloadSkin();
 
   skin->Start();
@@ -189,19 +231,16 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
   lock.unlock();
 
   // restore active window
-  // The previous window may be missing or its ID may now identify a dialog.
-  // Neither can restore an initialized main window, even if Home remains in history.
   if (!m_bInitializing && currentWindowID != WINDOW_INVALID)
   {
-    const auto* previousWindow =
-        CServiceBroker::GetGUI()->GetWindowManager().GetWindow(currentWindowID);
-    if (!previousWindow || previousWindow->IsDialog())
+    auto& windowManager = CServiceBroker::GetGUI()->GetWindowManager();
+    const int target = windowManager.PrepareSkinReloadWindow(
+        currentWindowID, appPlayer && AllowPlaybackGap(currentWindowID, reloading, *appPlayer));
+    if (target != currentWindowID)
     {
-      CLog::Log(
-          LOGWARNING,
-          "Previous window {} is unavailable or is now a dialog after skin load; activating Home",
-          currentWindowID);
-      currentWindowID = WINDOW_HOME;
+      CLog::Log(LOGWARNING, "Cannot restore window {} after skin load; activating {}",
+                currentWindowID, target);
+      currentWindowID = target;
       currentFocusedControlID = -1;
     }
   }
@@ -213,7 +252,7 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
     if (currentFocusedControlID != -1)
     {
       CGUIWindow* pWindow = CServiceBroker::GetGUI()->GetWindowManager().GetWindow(currentWindowID);
-      if (pWindow && pWindow->HasSaveLastControl())
+      if (pWindow && pWindow->IsWindowRunning() && pWindow->HasSaveLastControl())
       {
         CGUIMessage msg(GUI_MSG_SETFOCUS, currentWindowID, currentFocusedControlID, 0);
         pWindow->OnMessage(msg);
@@ -221,18 +260,19 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
     }
   }
 
-  // Runtime skin loads can follow a separate UnloadSkin() during an in-use skin update.
-  // If unloading removed the last custom window from history, make sure the new skin does
-  // not come up with WINDOW_INVALID as its active window. Initial startup handles its own
-  // splash/start window and is intentionally left unchanged.
+  // A skin update can remove the last custom window. Cancelling a code prompt
+  // can also leave a window in history that never reopened.
   if (!m_bInitializing)
   {
     auto& windowManager = CServiceBroker::GetGUI()->GetWindowManager();
+    const bool hasLogin = windowManager.HasWindowInHistory(WINDOW_LOGIN_SCREEN);
     const int activeWindow = windowManager.GetActiveWindow();
-    if (activeWindow == WINDOW_INVALID || !windowManager.GetWindow(activeWindow))
+    const auto* window = windowManager.GetWindow(activeWindow);
+    if (!window || (hasLogin && !window->IsWindowRunning()))
     {
-      CLog::Log(LOGWARNING, "Skin load left no valid active window; activating Home");
-      windowManager.ActivateWindow(WINDOW_HOME);
+      const int fallback = hasLogin ? WINDOW_LOGIN_SCREEN : WINDOW_HOME;
+      CLog::Log(LOGWARNING, "Skin load left no valid active window; activating {}", fallback);
+      windowManager.ActivateWindow(fallback);
     }
   }
 
@@ -255,6 +295,14 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
   if (appPlayer)
     appPlayer->FinishSkinReload(reload, true);
 
+  if (m_restoreScreenSaverDialog)
+  {
+    m_restoreScreenSaverDialog = false;
+    const auto appPower = components.GetComponent<CApplicationPowerHandling>();
+    if (appPower && appPower->IsInScreenSaver())
+      CServiceBroker::GetGUI()->GetWindowManager().ActivateWindow(WINDOW_SCREENSAVER);
+  }
+
   return true;
 }
 
@@ -275,6 +323,10 @@ void CApplicationSkinHandling::UnloadSkin()
   if (gui)
   {
     gui->GetAudioManager().Enable(false);
+
+    // Updates unload twice. The second unload sees the dialog already closed.
+    if (gui->GetWindowManager().IsWindowActive(WINDOW_SCREENSAVER))
+      m_restoreScreenSaverDialog = true;
 
     gui->GetWindowManager().DeInitialize();
     if (auto textureCache = CServiceBroker::GetTextureCache())
@@ -463,7 +515,8 @@ void CApplicationSkinHandling::ReloadSkin(bool confirm)
         m_confirmSkinChange = false;
         settings->SetString(CSettings::SETTING_LOOKANDFEEL_SKIN, oldSkin);
       }
-      else
+      else if (!CServiceBroker::GetGUI()->GetWindowManager().HasWindowInHistory(
+                   WINDOW_LOGIN_SCREEN))
         CServiceBroker::GetGUI()->GetWindowManager().ActivateWindow(WINDOW_STARTUP_ANIM);
     }
   }
