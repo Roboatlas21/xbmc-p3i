@@ -153,6 +153,7 @@ public:
    * @param offset - the seek offset
   */
   void SeekFinished(int64_t offset);
+  void SetSeekOffset(int64_t offset);
 
   void SetStateSeeking(bool active);
   bool IsSeeking();

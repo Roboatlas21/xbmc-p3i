@@ -884,7 +884,7 @@ bool CApplicationMessageHandling::OnMessage(const CGUIMessage& message)
               std::chrono::milliseconds{iTime}, std::chrono::milliseconds{seekOffset},
               PlayingStreams(m_app.CurrentFileItem())}});
 
-      CDataCacheCore::GetInstance().SeekFinished(static_cast<int>(seekOffset));
+      CDataCacheCore::GetInstance().SetSeekOffset(seekOffset);
 
       return true;
     }

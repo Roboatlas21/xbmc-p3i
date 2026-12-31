@@ -17,6 +17,7 @@
 #include "application/ApplicationContentGeometry.h"
 #include "application/ApplicationPlayer.h"
 #include "application/ApplicationStackHelper.h"
+#include "cores/DataCacheCore.h"
 #include "cores/VideoPlayer/LiveGeometryMonitor.h"
 #ifdef HAVE_LIBBLURAY
 #include "filesystem/BlurayDirectory.h"
@@ -517,6 +518,7 @@ void CApplicationPlayerCallback::OnPlayBackSeek(int64_t iTime, int64_t seekOffse
                                                static_cast<int>(seekOffset));
 #endif
 
+  CDataCacheCore::GetInstance().SeekFinished(seekOffset);
   CGUIMessage msg(GUI_MSG_PLAYBACK_SEEKED, 0, 0, iTime, seekOffset);
   CServiceBroker::GetGUI()->GetWindowManager().SendThreadMessage(msg);
 }
