@@ -113,7 +113,7 @@ public:
     SkinReloadState& operator=(const SkinReloadState&) = delete;
     std::weak_ptr<IPlayer> player;
     uint64_t generation{0};
-    bool resumePlayback{false};
+    float previousSpeed{0.0f};
     bool begun{false};
     bool completed{false};
     std::function<void()> restorePresentation;

@@ -99,8 +99,16 @@ void CApplicationPlayer::ContinueClose()
     return;
   if (!m_closeAcknowledged)
     m_closeAcknowledged = original->CloseFile();
-  if (!m_closeAcknowledged || m_waitForPlaybackStop)
+  if (!m_closeAcknowledged)
     return;
+  if (m_waitForPlaybackStop)
+  {
+    // A script waiting for Stop may be responsible for reloading the skin.
+    auto* gui = CServiceBroker::GetGUI();
+    if ((!m_shutdown && m_closeCompletionEvents.empty()) || !gui ||
+        !gui->GetWindowManager().HasDeferredPlaybackStop())
+      return;
+  }
 
   {
     std::unique_lock<CCriticalSection> lock(m_playerLock);
@@ -1119,8 +1127,8 @@ bool CApplicationPlayer::BeginSkinReload(SkinReloadState& state)
     return false;
 
   auto original = state.player.lock();
-  state.resumePlayback = !IsPausedPlayback();
-  if (state.resumePlayback)
+  state.previousSpeed = GetPlaySpeed();
+  if (state.previousSpeed != 0.0f)
     original->Pause();
 
   if (!IsSkinReloadCurrent(state) ||
@@ -1143,6 +1151,18 @@ void CApplicationPlayer::FinishSkinReload(SkinReloadState& state, bool skinLoade
   if (!IsSkinReloadCurrent(state))
     return;
 
+  // The game menu can resume playback during window activation.
+  const auto resume = [&]()
+  {
+    if (!IsSkinReloadCurrent(state) || state.previousSpeed == 0.0f)
+      return;
+
+    const bool isGame = original->HasGame();
+    if (!isGame && state.previousSpeed != 1.0f)
+      original->SetSpeed(state.previousSpeed);
+    else if (!isGame || IsPaused())
+      original->Pause();
+  };
   try
   {
     if (skinLoaded && restore)
@@ -1150,13 +1170,11 @@ void CApplicationPlayer::FinishSkinReload(SkinReloadState& state, bool skinLoade
   }
   catch (...)
   {
-    if (IsSkinReloadCurrent(state) && state.resumePlayback)
-      original->Pause();
+    resume();
     throw;
   }
   // Either callback can reenter playback management. Never pause a replacement.
-  if (IsSkinReloadCurrent(state) && state.resumePlayback)
-    original->Pause();
+  resume();
 }
 
 void CApplicationPlayer::SetRenderViewMode(int mode, float zoom, float par, float shift, bool stretch)
