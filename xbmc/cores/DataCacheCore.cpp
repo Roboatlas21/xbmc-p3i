@@ -867,6 +867,12 @@ void CDataCacheCore::SeekFinished(int64_t offset)
   m_stateInfo.m_lastSeekOffset = offset;
 }
 
+void CDataCacheCore::SetSeekOffset(int64_t offset)
+{
+  std::unique_lock<CCriticalSection> lock(m_stateSection);
+  m_stateInfo.m_lastSeekOffset = offset;
+}
+
 int64_t CDataCacheCore::GetSeekOffSet() const
 {
   std::unique_lock<CCriticalSection> lock(m_stateSection);
