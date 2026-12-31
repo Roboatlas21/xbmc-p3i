@@ -72,7 +72,9 @@ bool AllowPlaybackGap(int windowID, bool reloading)
 
   const auto& playlist = CServiceBroker::GetPlaylistPlayer();
   auto playlistId = reloading ? playlist.GetCurrentPlaylist() : playlist.GetOpeningPlaylist();
-  if (playlistId == TYPE_NONE && (!reloading || windowID == WINDOW_FULLSCREEN_VIDEO))
+  if ((!reloading && playlistId == TYPE_NONE) ||
+      (reloading && windowID == WINDOW_FULLSCREEN_VIDEO &&
+       (playlistId != TYPE_VIDEO || !playlist.HasPlayedFirstFile())))
   {
     if (!CServiceBroker::GetGUI()->GetWindowManager().HasPendingPlaybackEnd())
       return false;
