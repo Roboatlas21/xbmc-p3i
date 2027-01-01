@@ -1876,9 +1876,7 @@ bool CGUIWindowManager::HasPendingPlaybackEnd()
 
 bool CGUIWindowManager::StopPendingPlayback()
 {
-  if (m_initialized || m_skinLoadFailed)
-    return false;
-
+  // A restored window can request Stop before the queued end has been dispatched.
   std::unique_lock lock(m_critSection);
   for (const auto& [message, window] : m_vecThreadMessages)
   {
