@@ -1874,6 +1874,24 @@ bool CGUIWindowManager::HasPendingPlaybackEnd()
       { return !msg.second && msg.first->GetMessage() == GUI_MSG_PLAYBACK_ENDED; });
 }
 
+bool CGUIWindowManager::StopPendingPlayback()
+{
+  if (m_initialized || m_skinLoadFailed)
+    return false;
+
+  std::unique_lock lock(m_critSection);
+  for (const auto& [message, window] : m_vecThreadMessages)
+  {
+    if (!window && message->GetMessage() == GUI_MSG_PLAYBACK_ENDED)
+    {
+      // Keep cleanup in queue order without advancing the playlist or starting the next part.
+      *message = CGUIMessage(GUI_MSG_PLAYBACK_STOPPED, 0, 0);
+      return true;
+    }
+  }
+  return false;
+}
+
 int CGUIWindowManager::RemoveThreadMessageByMessageIds(const int* pMessageIDList)
 {
   std::unique_lock lock(m_critSection);

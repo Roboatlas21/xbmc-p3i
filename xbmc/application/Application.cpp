@@ -2151,6 +2151,8 @@ void CApplication::StopPlaying()
 
       g_partyModeManager.Disable();
     }
+    else if (gui->GetWindowManager().StopPendingPlayback())
+      g_partyModeManager.Disable();
   }
 }
 

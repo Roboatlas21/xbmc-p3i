@@ -219,6 +219,7 @@ public:
   void SendThreadMessage(const CGUIMessage& message, int window = 0);
   void DispatchThreadMessages();
   bool HasPendingPlaybackEnd();
+  bool StopPendingPlayback();
   // method to removed queued messages with message id in the requested message id list.
   // pMessageIDList: point to first integer of a 0 ends integer array.
   int RemoveThreadMessageByMessageIds(const int* pMessageIDList);
