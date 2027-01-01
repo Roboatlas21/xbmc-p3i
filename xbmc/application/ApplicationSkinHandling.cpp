@@ -124,7 +124,7 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
   }
 
   // store player and rendering state
-  float previousSpeed = 0.0f;
+  float speedToRestore = 0.0f;
 
   enum class RENDERING_STATE
   {
@@ -137,9 +137,13 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
   const auto appPlayer = components.GetComponent<CApplicationPlayer>();
   if (appPlayer && appPlayer->IsPlayingVideo())
   {
-    previousSpeed = appPlayer->GetPlaySpeed();
-    if (previousSpeed != 0.0f)
+    // Pausing during rewind can leave VideoPlayer stuck on the same frame on resume.
+    const float speed = appPlayer->GetPlaySpeed();
+    if (speed != 0.0f && (speed > 0.0f || appPlayer->IsPlayingGame()))
+    {
+      speedToRestore = speed;
       appPlayer->Pause();
+    }
     appPlayer->FlushRenderer();
     auto& windowManager = CServiceBroker::GetGUI()->GetWindowManager();
     const int activeWindow = windowManager.GetActiveWindow();
@@ -301,9 +305,9 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
   {
     // The game menu can resume playback during window activation.
     const bool isGame = appPlayer->IsPlayingGame();
-    if (!isGame && previousSpeed != 0.0f && previousSpeed != 1.0f)
-      appPlayer->SetPlaySpeed(previousSpeed);
-    else if (previousSpeed != 0.0f && (!isGame || appPlayer->IsPaused()))
+    if (!isGame && speedToRestore != 0.0f && speedToRestore != 1.0f)
+      appPlayer->SetPlaySpeed(speedToRestore);
+    else if (speedToRestore != 0.0f && (!isGame || appPlayer->IsPaused()))
       appPlayer->Pause();
 
     switch (previousRenderingState)
