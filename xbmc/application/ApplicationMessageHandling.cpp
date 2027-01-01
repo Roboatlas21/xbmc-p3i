@@ -68,6 +68,7 @@
 #include "windowing/WinSystem.h"
 
 #include <chrono>
+#include <cstdlib>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -876,13 +877,11 @@ bool CApplicationMessageHandling::OnMessage(const CGUIMessage& message)
     {
       const int64_t iTime = message.GetParam1AsI64();
       const int64_t seekOffset = message.GetParam2AsI64();
-      const auto& components = CServiceBroker::GetAppComponents();
-      const auto appPlayer = components.GetComponent<CApplicationPlayer>();
+      const int speed = std::atoi(message.GetStringParam().c_str());
       CServiceBroker::GetAnnouncementManager()->Announce(
           ANNOUNCEMENT::PlayerEvent{ANNOUNCEMENT::EVENT::PLAYER::Seek{
-              m_app.CurrentFileItemPtr(), static_cast<int>(appPlayer->GetPlaySpeed()),
-              std::chrono::milliseconds{iTime}, std::chrono::milliseconds{seekOffset},
-              PlayingStreams(m_app.CurrentFileItem())}});
+              m_app.CurrentFileItemPtr(), speed, std::chrono::milliseconds{iTime},
+              std::chrono::milliseconds{seekOffset}, PlayingStreams(m_app.CurrentFileItem())}});
 
       CDataCacheCore::GetInstance().SetSeekOffset(seekOffset);
 

@@ -48,6 +48,7 @@
 
 #include <chrono>
 #include <memory>
+#include <string>
 
 using namespace KODI;
 using namespace std::chrono_literals;
@@ -513,6 +514,9 @@ void CApplicationPlayerCallback::OnQueueNextItem()
 
 void CApplicationPlayerCallback::OnPlayBackSeek(int64_t iTime, int64_t seekOffset)
 {
+  // Playback can pause or resume before the GUI delivers the seek notification.
+  const int speed = static_cast<int>(CDataCacheCore::GetInstance().GetSpeed());
+
 #ifdef HAS_PYTHON
   CServiceBroker::GetXBPython().OnPlayBackSeek(static_cast<int>(iTime),
                                                static_cast<int>(seekOffset));
@@ -520,6 +524,7 @@ void CApplicationPlayerCallback::OnPlayBackSeek(int64_t iTime, int64_t seekOffse
 
   CDataCacheCore::GetInstance().SeekFinished(seekOffset);
   CGUIMessage msg(GUI_MSG_PLAYBACK_SEEKED, 0, 0, iTime, seekOffset);
+  msg.SetStringParam(std::to_string(speed));
   CServiceBroker::GetGUI()->GetWindowManager().SendThreadMessage(msg);
 }
 
