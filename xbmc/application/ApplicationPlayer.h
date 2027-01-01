@@ -47,6 +47,7 @@ public:
                 const CPlayerCoreFactory &factory,
                 const std::string &playerName, IPlayerCallback& callback);
   void OpenNext(const CPlayerCoreFactory &factory);
+  bool HasNextAudio() const;
   /*!
    \brief Whether a file waits to be opened once the playing one is closed.
    */

@@ -69,6 +69,10 @@ bool AllowPlaybackGap(int windowID, bool reloading)
     return false;
   if (windowID == WINDOW_FULLSCREEN_VIDEO && g_application.IsOpeningStackPart())
     return true;
+  // Skipping a song can leave the next file waiting for the previous player's stop.
+  if (windowID == WINDOW_VISUALISATION &&
+      CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()->HasNextAudio())
+    return true;
 
   const auto& playlist = CServiceBroker::GetPlaylistPlayer();
   auto playlistId = reloading ? playlist.GetCurrentPlaylist() : playlist.GetOpeningPlaylist();

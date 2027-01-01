@@ -22,6 +22,7 @@
 #include "guilib/GUIWindowManager.h"
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
+#include "music/MusicFileItemClassify.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
 #include "settings/AdvancedSettings.h"
@@ -173,6 +174,11 @@ bool CApplicationPlayer::OpenFile(const CFileItem& item, const CPlayerOptions& o
   m_subtitleStreamUpdate.SetExpired();
 
   return ret;
+}
+
+bool CApplicationPlayer::HasNextAudio() const
+{
+  return HasNextItem() && MUSIC::IsAudio(*m_nextItem.pItem) && !VIDEO::IsVideo(*m_nextItem.pItem);
 }
 
 void CApplicationPlayer::OpenNext(const CPlayerCoreFactory &factory)
