@@ -16,6 +16,7 @@
 #include "threads/CriticalSection.h"
 #include "threads/SystemClock.h"
 
+#include <atomic>
 #include <chrono>
 #include <memory>
 #include <string>
@@ -160,7 +161,12 @@ public:
    */
   bool OnVideoDisplayAction(const CAction& action);
   void OnNothingToQueueNotify();
-  void Pause();
+  //! Toggle pause and return the generation for callers that need to undo their own pause.
+  unsigned int Pause();
+  bool IsCurrentPause(unsigned int generation) const
+  {
+    return IsPaused() && m_pauseGeneration == generation;
+  }
   bool QueueNextFile(const CFileItem &file);
   void Seek(bool bPlus = true, bool bLargeStep = false, bool bChapterOverride = false);
   int SeekChapter(int iChapter);
@@ -235,6 +241,7 @@ private:
   void CloseFile(bool reopen = false);
 
   std::shared_ptr<IPlayer> m_pPlayer;
+  std::atomic_uint m_pauseGeneration{0};
   mutable CCriticalSection m_playerLock;
   CSeekHandler m_seekHandler;
 

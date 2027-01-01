@@ -125,6 +125,7 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
 
   // store player and rendering state
   float speedToRestore = 0.0f;
+  unsigned int pauseGeneration{0};
 
   enum class RENDERING_STATE
   {
@@ -142,7 +143,7 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
     if (speed != 0.0f && (speed > 0.0f || appPlayer->IsPlayingGame()))
     {
       speedToRestore = speed;
-      appPlayer->Pause();
+      pauseGeneration = appPlayer->Pause();
     }
     appPlayer->FlushRenderer();
     auto& windowManager = CServiceBroker::GetGUI()->GetWindowManager();
@@ -303,12 +304,14 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
   // restore player and rendering state
   if (appPlayer && appPlayer->IsPlayingVideo())
   {
-    // The game menu can resume playback during window activation.
-    const bool isGame = appPlayer->IsPlayingGame();
-    if (!isGame && speedToRestore != 0.0f && speedToRestore != 1.0f)
-      appPlayer->SetPlaySpeed(speedToRestore);
-    else if (speedToRestore != 0.0f && (!isGame || appPlayer->IsPaused()))
-      appPlayer->Pause();
+    // A restored window can open another file or process a new pause request.
+    if (speedToRestore != 0.0f && appPlayer->IsCurrentPause(pauseGeneration))
+    {
+      if (speedToRestore == 1.0f || appPlayer->IsPlayingGame())
+        appPlayer->Pause();
+      else
+        appPlayer->SetPlaySpeed(speedToRestore);
+    }
 
     switch (previousRenderingState)
     {

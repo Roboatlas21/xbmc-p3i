@@ -111,6 +111,7 @@ bool CApplicationPlayer::OpenFile(const CFileItem& item, const CPlayerOptions& o
                                   const CPlayerCoreFactory &factory,
                                   const std::string &playerName, IPlayerCallback& callback)
 {
+  ++m_pauseGeneration;
   m_seekHandler.ResetAndClearSeekStepValue();
 
   // get player type
@@ -336,13 +337,13 @@ bool CApplicationPlayer::IsStreaming() const
   return false;
 }
 
-void CApplicationPlayer::Pause()
+unsigned int CApplicationPlayer::Pause()
 {
+  const unsigned int generation = ++m_pauseGeneration;
   std::shared_ptr<IPlayer> player = GetInternal();
   if (player)
-  {
     player->Pause();
-  }
+  return generation;
 }
 
 void CApplicationPlayer::SetMute(bool bOnOff)
