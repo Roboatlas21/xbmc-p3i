@@ -11,6 +11,7 @@
 #include "application/IApplicationComponent.h"
 #include "settings/lib/ISettingCallback.h"
 
+#include <optional>
 #include <string>
 
 class CApplication;
@@ -51,6 +52,14 @@ protected:
    * Does nothing unless a reload is pending and the render loop has unwound.
    */
   void ProcessPendingSkinReload();
+
+  struct PlaybackPause
+  {
+    float speed;
+    unsigned int generation;
+    int fullscreenWindow;
+  };
+  std::optional<PlaybackPause> m_failedSkinPause;
 
   bool m_saveSkinOnUnloading = true;
   bool m_confirmSkinChange = true;

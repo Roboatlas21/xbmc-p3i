@@ -57,6 +57,7 @@
 #include "windowing/WinSystem.h"
 
 #include <set>
+#include <utility>
 
 using namespace KODI::MESSAGING;
 
@@ -123,16 +124,9 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
     skin = std::static_pointer_cast<ADDON::CSkinInfo>(addon);
   }
 
-  // store player and rendering state
-  float speedToRestore = 0.0f;
-  unsigned int pauseGeneration{0};
-
-  enum class RENDERING_STATE
-  {
-    NONE,
-    VIDEO,
-    GAME,
-  } previousRenderingState = RENDERING_STATE::NONE;
+  // A fallback skin can load while playback is still paused by the failed attempt.
+  auto pause = std::exchange(m_failedSkinPause, std::nullopt);
+  int fullscreenWindow = WINDOW_INVALID;
 
   auto& components = CServiceBroker::GetAppComponents();
   const auto appPlayer = components.GetComponent<CApplicationPlayer>();
@@ -141,10 +135,8 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
     // Pausing during rewind can leave VideoPlayer stuck on the same frame on resume.
     const float speed = appPlayer->GetPlaySpeed();
     if (speed != 0.0f && (speed > 0.0f || appPlayer->IsPlayingGame()))
-    {
-      speedToRestore = speed;
-      pauseGeneration = appPlayer->Pause();
-    }
+      pause = PlaybackPause{speed, appPlayer->Pause(), WINDOW_INVALID};
+
     appPlayer->FlushRenderer();
     auto& windowManager = CServiceBroker::GetGUI()->GetWindowManager();
     const int activeWindow = windowManager.GetActiveWindow();
@@ -153,8 +145,7 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
         !windowManager.HasWindowInHistory(WINDOW_LOGIN_SCREEN))
     {
       windowManager.ActivateWindow(WINDOW_HOME);
-      previousRenderingState =
-          activeWindow == WINDOW_FULLSCREEN_VIDEO ? RENDERING_STATE::VIDEO : RENDERING_STATE::GAME;
+      fullscreenWindow = activeWindow;
     }
   }
 
@@ -191,6 +182,9 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
   if (!skin->HasSkinFile("Home.xml"))
   {
     CLog::Log(LOGERROR, "failed to load requested skin '{}'", skin->ID());
+    if (pause && fullscreenWindow != WINDOW_INVALID)
+      pause->fullscreenWindow = fullscreenWindow;
+    m_failedSkinPause = pause;
     CServiceBroker::GetGUI()->GetWindowManager().OnSkinLoadFailed();
     return false;
   }
@@ -305,25 +299,20 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
   if (appPlayer && appPlayer->IsPlayingVideo())
   {
     // A restored window can open another file or process a new pause request.
-    if (speedToRestore != 0.0f && appPlayer->IsCurrentPause(pauseGeneration))
+    if (pause && appPlayer->IsCurrentPause(pause->generation))
     {
-      if (speedToRestore == 1.0f || appPlayer->IsPlayingGame())
+      if (pause->speed == 1.0f || appPlayer->IsPlayingGame())
         appPlayer->Pause();
       else
-        appPlayer->SetPlaySpeed(speedToRestore);
+        appPlayer->SetPlaySpeed(pause->speed);
+
+      if (pause->fullscreenWindow != WINDOW_INVALID &&
+          CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow() == WINDOW_HOME)
+        fullscreenWindow = pause->fullscreenWindow;
     }
 
-    switch (previousRenderingState)
-    {
-      case RENDERING_STATE::VIDEO:
-        CServiceBroker::GetGUI()->GetWindowManager().ActivateWindow(WINDOW_FULLSCREEN_VIDEO);
-        break;
-      case RENDERING_STATE::GAME:
-        CServiceBroker::GetGUI()->GetWindowManager().ActivateWindow(WINDOW_FULLSCREEN_GAME);
-        break;
-      default:
-        break;
-    }
+    if (fullscreenWindow != WINDOW_INVALID)
+      CServiceBroker::GetGUI()->GetWindowManager().ActivateWindow(fullscreenWindow);
   }
 
   if (m_restoreScreenSaverDialog)
