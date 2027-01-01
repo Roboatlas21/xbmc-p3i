@@ -16,6 +16,7 @@
 #include "guilib/WindowIDs.h"
 #include "messaging/IMessageTarget.h"
 
+#include <functional>
 #include <list>
 #include <memory>
 #include <unordered_map>
@@ -225,7 +226,7 @@ public:
   void RemoveMsgTarget(IMsgTargetCallback* pMsgTarget);
   int GetActiveWindow() const;
   bool HasWindowInHistory(int windowID) const;
-  int PrepareSkinReloadWindow(int windowID, bool allowPlaybackGap);
+  int PrepareSkinReloadWindow(int windowID, const std::function<bool(int)>& allowPlaybackGap);
   int GetActiveWindowOrDialog() const;
   bool HasModalDialog(bool ignoreClosing) const;
   bool HasVisibleModalDialog() const;

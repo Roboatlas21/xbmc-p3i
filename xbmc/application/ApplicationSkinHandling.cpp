@@ -249,8 +249,10 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
   if (!m_bInitializing && currentWindowID != WINDOW_INVALID)
   {
     auto& windowManager = CServiceBroker::GetGUI()->GetWindowManager();
-    const int target = windowManager.PrepareSkinReloadWindow(
-        currentWindowID, AllowPlaybackGap(currentWindowID, reloading));
+    // A player window further back in history needs a pending transition of its own.
+    const auto allowPlaybackGap = [currentWindowID, reloading](int id)
+    { return AllowPlaybackGap(id, reloading && id == currentWindowID); };
+    const int target = windowManager.PrepareSkinReloadWindow(currentWindowID, allowPlaybackGap);
     if (target != currentWindowID)
     {
       CLog::Log(LOGWARNING, "Cannot restore window {} after skin load; activating {}",

@@ -1924,7 +1924,8 @@ bool CGUIWindowManager::HasWindowInHistory(int windowID) const
   return std::ranges::find(m_windowHistory, windowID) != m_windowHistory.end();
 }
 
-int CGUIWindowManager::PrepareSkinReloadWindow(int windowID, bool allowPlaybackGap)
+int CGUIWindowManager::PrepareSkinReloadWindow(int windowID,
+                                               const std::function<bool(int)>& allowPlaybackGap)
 {
   std::unique_lock lock(CServiceBroker::GetWinSystem()->GetGfxContext());
 
@@ -1935,7 +1936,7 @@ int CGUIWindowManager::PrepareSkinReloadWindow(int windowID, bool allowPlaybackG
     return window && !window->IsDialog() && LoadWindowLayout(*window) ? windowID : WINDOW_HOME;
 
   if (windowID == WINDOW_LOGIN_SCREEN ||
-      PrepareWindowAboveLogin(window, allowPlaybackGap && windowID == GetActiveWindow()))
+      PrepareWindowAboveLogin(window, windowID == GetActiveWindow() && allowPlaybackGap(windowID)))
     return windowID;
 
   // Activating the nearest usable window trims the history back to it.
@@ -1943,7 +1944,7 @@ int CGUIWindowManager::PrepareSkinReloadWindow(int windowID, bool allowPlaybackG
   {
     if (id == WINDOW_LOGIN_SCREEN)
       break;
-    if (id != windowID && PrepareWindowAboveLogin(GetWindow(id)))
+    if (id != windowID && PrepareWindowAboveLogin(GetWindow(id), allowPlaybackGap(id)))
       return id;
   }
 
